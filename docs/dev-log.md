@@ -90,3 +90,100 @@ senaryoları çalıştırılmadı. Gerçek parola kullanılmadı. Bu ölçümler
 açıklaması assertion'ın ekran uyku ayarına bağlı olduğunu belirtir; 60 saniyede sıfır
 assertion beklentisi plandan çıkarıldı. Burada kanıtlanan özellik yeni wake çağrılarının
 sınırlı olmasıdır; gerçek ekranın uyanması değildir.
+
+## 2026-10-19 — onaylı yerel kurulum
+
+Kod: `3b274a4`, `master`. Kullanıcının kurulumu tamamlama onayıyla eski uygulama
+durduruldu; yedekleme, Release imzası, kurulum ve canlı kontrol yapıldı.
+`checkAccessibility` artık açma kapalı veya yalnız uyandırma durumunda izin istemez;
+sentetik Fn olayları kaldırıldı. Açma etkinse SDK'daki resmi event-post izin API'leri
+kullanılır. Gerçek metot çıkarımına dört senaryo/12 kontrol eklendi.
+
+### Ölçülen sonuçlar
+
+| Kontrol | Sonuç | Kanıt (`build/evidence/local-install/`) |
+|---|---|---|
+| `./scripts/check.sh` | exit 0; 4 grup, 364 kontrol; 8 locale paritesi ve kaynak korumaları geçti | `check.log` |
+| Release, generic macOS | exit 0, `BUILD SUCCEEDED`; x86_64 + arm64 | `release-final.log` |
+| İç helper, ardından ana uygulama imzası | Developer ID Application: Kaan ERGUN, Team `NG4TFJYB52`, hardened runtime | `signature.log` |
+| Kurulu paket `codesign --verify --deep --strict` | exit 0; disk ve designated requirement geçerli | `installed-signature.log` |
+| Kurulu paket/build karşılaştırması | 28 dosyanın tamamının SHA-256 değeri eşit | bağımsız dosya karşılaştırması |
+| Çalışan süreç | PID 14114, `/Applications/BLEUnlock.app/Contents/MacOS/BLEUnlock`, 12 dakika 35 saniye yaşam süresi anlık ölçüldü | `process-sample.txt`, `ps` |
+| Bluetooth ve bağlantı | 21:58:22 state=5; 21:58:26 yakın sinyal -44; 21:58:27 bağlantı kuruldu ve aktif moda geçti | `runtime-latest.log` |
+| Sürekli RSSI | 22:00:43–49 arasında dört okuma (-59, -59, -58, -57), 2 saniye aralık; her biri kabul edildi | `rssi-live.log` |
+| Gerçek kilit | İlk başlatmada henüz radyo hazır/sinyal yokken 30 saniyelik timeout; 21:47:57 `lock_verified` bildirimi | `runtime-latest.log` |
+| Parola yolu | Kayıtlarda `unlock_attempt`/`password_typed` yok; kalıcı tercihler açmayı kapatıyor | filtrelenmiş loglar ve `defaults read` |
+
+364 kontrolün dağılımı: Unlock 200, RSSI 28, AppRuntime 108, BLESampling 28.
+Gate donanım/TCC davranışını taklit eder; canlı kanıt yalnız tabloda ölçülen kapsamdır.
+Ekranın sonradan açıldığına dair bildirim, uygulamanın parolayı yazdığı anlamına gelmez.
+İlk kilit bir kontrollü telefon uzaklaştırma testi değildir; Bluetooth kullanılabilir
+olmadan da mevcut sinyal-timeout davranışının devreye girdiğini gösterir.
+
+İmza içten dışa ve ayrı entitlement dosyalarıyla, `--options runtime --timestamp=none`
+kullanılarak atıldı. Notarization veya ağda yayın yapılmadı. Sandbox içinden eski
+uygulama için alınan imza hatası normal kullanıcı bağlamında tekrarlanmadı; eski ve
+yeni imzaların sonuçları normal kullanıcı bağlamında ölçüldü.
+
+Kurulu ana binary SHA-256:
+
+```text
+6b7f9b0ae87a75e8d864b76c4d984d73a34925e3292e0c98b3279ac55b20543f
+```
+
+Paket sürüm alanı `1.12.2 (796)` olarak kaldı; yeni bir genel release/tag oluşturulmadı.
+Bu yerel derlemenin kimliği commit + binary hash'tir. Tercihler: `unlockRSSI=1`,
+`wakeWithoutUnlocking=true`; eski `lockRSSI=-75`, cihaz seçimi ve `launchAtLogin=true`
+korundu. Otomatik parola yazma ve yakınlıkla uyandırma bu modda kapalıdır. Keychain
+parolası okunmadı/değiştirilmedi. TCC veritabanına yazılmadı, korumalar gevşetilmedi.
+
+### Yedek ve geri dönüş
+
+Özel kullanıcı dizini:
+`~/Library/Application Support/BLEUnlock/Backups/20261019-2143/`.
+
+- `BLEUnlock.app`: önceki doğrulanmış uygulama kopyası; `original-installed.app`:
+  kurulum sırasında taşınan asıl eski paket.
+- `preferences.plist`: önceki ayarların `defaults export` çıktısı; parola/token/secret
+  anahtarı bulunmadı. Cihaz seçimi içerdiğinden repo dışında ve özel dizindedir.
+- `SHA256.json`: ilk uygulama kopyası ve ayarların 53 dosyalık manifesti; tüm hash'ler
+  doğrulandı. Ayar dosyası `plutil -lint` kontrolünden geçti.
+- Uygulama geçici dizine `ditto` ile geri açıldı; imza ve binary byte eşitliği geçti.
+  Deneme dizini kontrol sonrası kaldırıldı. Gerçek tercih geri yükleme çalıştırılmadı.
+
+Gerekirse aşağıdaki yerel geri dönüş, uygulama menüden kapatıldıktan sonra uygulanır.
+Yeni paketi de yedeğe taşır; kayıtlı parolaya dokunmaz. Eski tercihler içindeki otomatik
+parola girişini yeniden açmamak için iki güvenli tercih tekrar uygulanır.
+
+```sh
+set -e
+backup="$HOME/Library/Application Support/BLEUnlock/Backups/20261019-2143"
+stage='/Applications/.BLEUnlock-restore.app'
+if pgrep -x BLEUnlock >/dev/null; then
+  echo 'Quit BLEUnlock before restoring.' >&2
+  exit 1
+fi
+test ! -e "$stage"
+test ! -e "$backup/replaced-3b274a4.app"
+ditto "$backup/BLEUnlock.app" "$stage"
+codesign --verify --deep --strict "$stage"
+mv /Applications/BLEUnlock.app "$backup/replaced-3b274a4.app"
+if ! mv "$stage" /Applications/BLEUnlock.app; then
+  mv "$backup/replaced-3b274a4.app" /Applications/BLEUnlock.app
+  exit 1
+fi
+defaults import jp.sone.BLEUnlock "$backup/preferences.plist"
+defaults write jp.sone.BLEUnlock unlockRSSI -int 1
+defaults write jp.sone.BLEUnlock wakeWithoutUnlocking -bool true
+codesign --verify --deep --strict /Applications/BLEUnlock.app
+```
+
+### Eksik görsel ve oturum doğrulaması
+
+Bilgisayar aracı uygulama/Finder yüzeylerinde `timeoutReached` ve `cgWindowNotFound`
+verdi. Menü görseli alınamadı; yeni kurulumun görsel doğrulaması tamamlanmış sayılmaz.
+`getApp` çağrısı uygulamayı başlatmış olsa da AX okuması başarısız oldu; çalışma
+kanıtı süreç, imza ve uygulamaya filtrelenmiş loglardır. Geniş tanılama logu silindi;
+yalnız ilgili uygulamanın güvenli sayısal/sabit mesajları saklandı. Yeniden oturum açma,
+login item, kontrollü tam uzaklaşma/yaklaşma matrisi ve parola ile otomatik açma
+çalıştırılmadı. Uygulama yalnız kilitleme modunda açık bırakıldı.

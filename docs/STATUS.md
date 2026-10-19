@@ -1,6 +1,6 @@
 # Durum
 
-Ölçüm: 2026-10-19, kod commit'i `24ca799` (master), Xcode 27.1 / macOS 27.2.
+Ölçüm: 2026-10-19, kod commit'i `3b274a4` (master), Xcode 27.1 / macOS 27.2.
 Bu dosya tek yaşayan durum belgesidir. Ayrıntılı ölçüm kanıtları: [dev-log](dev-log.md).
 Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
 
@@ -18,26 +18,44 @@ Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
   ayarı korur. Görsel ve çıktı dosyaları dev-log'da kayıtlıdır.
 - README güvenlik modeli ve tanılama bilgileri, proje kuralları ve keşif belgesindeki
   durum/tag/assertion çelişkileri düzeltildi.
+- Kilit açma kapalıyken Erişilebilirlik istemi ve sentetik Fn olayları kaldırıldı;
+  açıkken resmi event-post izin API'leri kullanılır (`3b274a4`).
+
+## Yerel kurulum — yalnız otomatik kilitleme ile kullanımda
+
+- Kullanıcı onayıyla Release uygulaması `/Applications/BLEUnlock.app` konumuna kuruldu.
+  Intel ve Apple Silicon ikili dosyası, Kaan ERGUN Developer ID imzası ve hardened
+  runtime doğrulandı. Bundle id `jp.sone.BLEUnlock` korundu; Team ID `NG4TFJYB52`.
+- Bu bir yerel Faz 1 derlemesidir; pazarlama sürümü/build numarası hâlâ `1.12.2 (796)`.
+  Kurulu kodu yukarıdaki commit ve dev-log'daki SHA-256 tanımlar. Release yayımlanmadı.
+- `unlockRSSI=1`, `wakeWithoutUnlocking=true`: parola yazma ve yakınlıkla uyandırma
+  kapalı. Önceki cihaz seçimi, `lockRSSI=-75` ve açılış tercihi korundu. Keychain
+  parolası okunmadı, değiştirilmedi veya yedeğe alınmadı.
+- Uygulama çalıştırıldı; Bluetooth açık durumu, kayıtlı cihazla bağlantı ve sinyal
+  alınamadığında gerçek ekran kilitleme bildirimi gözlendi. Bu, tüm telefon mesafe
+  senaryolarının kabul testi değildir.
+- Önceki uygulama ve ayarlar özel kullanıcı dizininde yedeklendi. Hash doğrulaması
+  ve geçici dizine uygulama geri yükleme kontrolü geçti; yollar/komutlar dev-log'da.
 
 ## Açık doğrulama ve kararlar
 
-- Faz 1'in gerçek cihaz kabul adımları çalıştırılmadı: BLE radyo/telefon yakınlaşması,
-  ekran kapatma/uyandırma, loginwindow, TCC ve Keychain izinleri. Tam uygulama başlatılmadı,
-  mevcut kurulumun ayarlarına/parolasına dokunulmadı. İmzalı test kurulumu kimliği
-  belirlenip Faz 2 parola yolu düzeltildikten sonra canlı senaryolar birlikte doğrulanacak.
+- Menü görsel doğrulaması bilgisayar aracı `timeoutReached` / `cgWindowNotFound`
+  hataları nedeniyle tamamlanamadı. Tam uzaklaşma/yaklaşma matrisi, yeniden oturum
+  açıldığında login item çalışması, otomatik parola girişi ve yakınlıkla uyandırma
+  doğrulanmadı. Son iki özellik bu kurulumda bilinçli olarak kapalıdır.
 - Blok/Return öncesi kontrol, kontrol ile sistem geneli CGEvent teslimi arasındaki yarışı
   ortadan kaldırmaz. Tek uçuşta açma, Keychain/modal yolunun ayrılması, konsol/SecureInput
   kapıları ve macOS kilit ekranı davranışı Faz 2'de açık kalır.
-- Faz 2 cihaz testleri öncesi bundle id (D1), minimum macOS (D2) ve Debug imza kimliği
-  (D14) kararı gerekli. Parolanın bellekte tutulma yaklaşımı (D5) Faz 2 kapsam kararıdır.
-  Kimlik/sertifika hakkında keşifteki iddialar karar sırasında yeniden doğrulanmalıdır.
+- Yerel kurulum için mevcut bundle id, minimum macOS 12.0 ve mevcut Developer ID
+  kullanıldı. Gelecek dağıtımın kalıcı bundle id kararı (D1), destek matrisi (D2),
+  Debug imzası (D14) ve parolanın bellekte tutulması (D5) Faz 2 kapsam kararlarıdır.
 - D13 çözüldü: global kural gereği annotated `vX.Y.Z`; güncelleme kontrolü sürüm
   yayımlanmadan önce bu prefiksi desteklemelidir.
-- Faz 2–7 uygulanmadı. Commit'ler yereldir; push, kurulum, release, notarization ve
-  remote değişikliği yapılmadı. İmza, bundle id ve deployment target değiştirilmedi.
+- Faz 2–7 uygulanmadı. Commit'ler yereldir; push, release, notarization ve remote
+  değişikliği yapılmadı. Yerel paket upstream yerine kullanıcının sertifikasıyla imzalıdır.
 
 ## Sonraki net adım
 
-1. Faz 2 kapsamı ve ilk olarak D1 bundle id kararını netleştir — yaklaşık 5–10 dakika,
-   bu sohbet ve yerel repo. Öneri `com.kaanergun.BLEUnlock`; mevcut izin/ayar göçüyle
-   birlikte değerlendirilir. Bu yeni faz, global kurala göre ayrıca onaylanır.
+1. Otomatik parola girişini açmadan önce Faz 2 güvenli açma kapsamını onayla — yaklaşık
+   5–10 dakika karar görüşmesi, bu sohbet ve yerel repo. Bu yeni faz global kurala
+   göre ayrıca onaylanır; mevcut yalnız kilitleme kullanımı bunu beklemez.
