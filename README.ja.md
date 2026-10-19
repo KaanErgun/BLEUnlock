@@ -1,5 +1,7 @@
 # BLEUnlock
 
+> This document describes the upstream app. This fork requires macOS 12 or later; see the [English README](README.md) for its security model, diagnostics, and local verification.
+
 ![CI](https://github.com/ts1/BLEUnlock/workflows/CI/badge.svg)
 ![Github All Releases](https://img.shields.io/github/downloads/ts1/BLEUnlock/total.svg)
 [![Buy me a coffee](img/buymeacoffee.svg)](https://www.buymeacoffee.com/tsone)

@@ -1,30 +1,35 @@
-# BLEUnlock (KaanErgun fork)
+# BLEUnlock çalışma kuralları
 
-macOS menu-bar app: locks/unlocks the Mac by BLE proximity of an iPhone/Apple Watch.
-Fork of `ts1/BLEUnlock` (MIT, abandoned upstream since 2024-07). Personal work →
-`github.com/KaanErgun/BLEUnlock`.
+macOS menü çubuğunda BLE yakınlığıyla kilitleme/açma uygulaması; `ts1/BLEUnlock`
+MIT fork'u. Kişisel çalışma, remote sahibi `github.com/KaanErgun/BLEUnlock`.
 
-- Current status / next step: `docs/STATUS.md` (the only living status doc).
-- Roadmap, issue/PR triage: `docs/PLAN.md`.
+- Tek yaşayan durum belgesi: `docs/STATUS.md`. Keşif yol haritası: `docs/PLAN.md`.
+  Tarihli komut/çıktı kanıtları: `docs/dev-log.md`.
+- Gate: `./scripts/check.sh`; unsigned Debug derlemesi, yerelleştirme paritesi,
+  headless Swift kontrolleri ve kaynak korumaları. Donanım/GUI doğrulaması ayrı tutulur.
+- Saf karar politikaları yalnız Swift standart kütüphanesini kullanır; gate import
+  sınırını denetler. XCTest host target eklenmez.
+- Tanılama `os.Logger`, sabit nedenler ve sayısal değerlerle yapılır. Parola, cihaz
+  adı, MAC, UUID, ham hata açıklaması ve reklam verisi loglanmaz.
+- `origin` fork, `upstream` ts1 kaynağıdır. Upstream uyumu için dal `master` kalır.
+  Upstream birleşiminde silinmiş workflow dosyaları geri getirilmez.
+- Yerelleştirme Base=İngilizce mimarisini korur; her anahtar Türkçe dahil tüm
+  mevcut lproj tablolarına eklenir. AboutBox Base kaynağı `.xib`, çevirileri `.strings`tir.
 
-## Rules
+## Kolay gözden kaçan noktalar
 
-- Gate: `./scripts/check.sh` (unsigned Debug `xcodebuild`, ~15 s). There is **no test
-  target**; a green gate proves compilation only.
-- Remotes: `origin` = fork, `upstream` = ts1. Branch stays `master` to match upstream.
-- GitHub Actions is disabled on the fork via API; never re-enable, never add workflows.
-- Upstream `master` still contains `.github/workflows/`; when merging upstream, keep it deleted.
-
-## Traps
-
-- Xcode 27 rejects deployment targets below 12.0; the project is on 12.0.
-- The BLEUnlock target has a run-script phase that bumps `CFBundleVersion` in the tracked
-  `BLEUnlock/Info.plist`. It is guarded by `[ "$ACTION" = install ]` so only archives bump it;
-  removing the guard makes every build dirty the tree.
-- Unlock works by posting the user's password as system-wide `CGEvent` keystrokes
-  (`fakeKeyStrokes` in `BLEUnlock/AppDelegate.swift`). Anything typed lands in whatever has
-  focus — any change on this path must keep re-checking lock state (upstream #182).
-- Signing team `42LGPQYC7M`, bundle id `jp.sone.BLEUnlock` and the `release` script still
-  belong to ts1's Apple account. Changing the bundle id orphans Keychain password,
-  UserDefaults and login item — decision pending (see `docs/PLAN.md` §9).
-- `MediaRemote.h` is a private framework; pause/play is broken on recent macOS (#174, #151).
+- Xcode 27, 12.0 altındaki deployment target'larını reddeder.
+- `CFBundleVersion` artıran build phase yalnız `[ "$ACTION" = install ]` altında
+  çalışır. Bu guard kaldırılırsa sıradan derleme tracked Info.plist'i değiştirir.
+- Parola sistem geneline CGEvent olarak gönderilir. Her blok ve Return öncesi kilit
+  yeniden denetlenir; kontrol ve teslim atomik olmadığından bu, sızıntıyı tamamen çözmez.
+- İmza/bundle id değişikliği Keychain, TCC, UserDefaults ve login item göçünü etkiler.
+  Unsigned derleme izinlerin veya imzalı kurulumun çalıştığını kanıtlamaz.
+- `.regular`/`.accessory` uyku/uyanma geçişi ölçülmüş BLE tarama karşılaştırması
+  yapılmadan kaldırılmaz.
+- `MediaRemote.h` özel framework arayüzüdür; platform davranışı ayrıca doğrulanır.
+- `appleDeviceNames.swift` üretilir; değişiklik `apple-device-names` üreticisine yapılır.
+- Tag biçimi global kurala göre annotated `vX.Y.Z` olur. İlk prefiksli sürümden önce
+  güncelleme kontrolü `v` toleransını desteklemelidir.
+- Keşif belgesi doğrulanmış platform sözleşmesi değildir; kod, SDK ve güncel test
+  kanıtı önce gelir. Karar bekleyen kimlik/dağıtım işleri `docs/STATUS.md` içindedir.

@@ -2,7 +2,6 @@
 
 ## Please note that I don't distribute this app on the Mac App Store. You can find it here for free! 
 
-![CI](https://github.com/ts1/BLEUnlock/workflows/CI/badge.svg)
 ![Github All Releases](https://img.shields.io/github/downloads/ts1/BLEUnlock/total.svg)
 [![Buy me a coffee](img/buymeacoffee.svg)](https://www.buymeacoffee.com/tsone)
 
@@ -24,10 +23,13 @@ This document is also available in [Japanese (日本語版はこちら)](README.
 ## Requirements
 
 - A Mac with Bluetooth Low Energy support
-- macOS 10.13 (High Sierra) or later
+- macOS 12 (Monterey) or later for this fork
 - iPhone 5s or newer, Apple Watch (all), or another BLE device that has [static MAC address](#notes-on-mac-address) and transmits signal periodically
 
 ## Installation
+
+The installation commands below install the original upstream app. Fork source builds use
+`./scripts/check.sh`; distribution and signing changes are planned separately.
 
 ### Using Homebrew Cask
 
@@ -76,7 +78,52 @@ Turn Off Screen on Lock | Turn off the display immediately when locking.
 Set Password... | If you changed your login password, use this.
 Passive Mode | By default it actively tries to connect to the BLE device and read the RSSI. Most of the time, the default is recommended and works stably. However, if you are using other Bluetooth things like keyboard, mouse, track pad or most notably Bluetooth Personal Hotspot, the default mode may interfere with each other. 2.4GHz WiFi may interfere as well. If you are experiencing instability of Bluetooth, turn on Passive Mode.
 Launch at Login | Launches BLEUnlock when you login.
-Set Minimum RSSI | Devices with RSSI below this value will not be displayed in the device scan list.
+Set Minimum RSSI | Devices with RSSI below this value will not be displayed in the device scan list. Enter a whole number from -100 to -1; blank or invalid input keeps the current value.
+
+## Security model
+
+BLE signal strength is a convenience signal, not proof of identity or distance.
+Advertisements can be imitated, and signal strength changes with interference and obstacles.
+This app does not verify whether an Apple Watch is on your wrist or unlocked; a nearby
+charging Watch can still satisfy the proximity threshold.
+
+Automatic unlocking reads your login password from Keychain and posts it as system-wide
+keyboard events. The app checks the lock state before each password chunk and Return,
+but the check and delivery are not atomic. A concurrent Watch/Touch ID unlock can still
+change focus, so these checks do not eliminate the password-exposure race. Keychain
+storage does not protect the password once it is being typed.
+
+For a safer configuration, set **Unlock RSSI → Disable**, or enable **Wake without
+Unlocking** and let macOS handle authentication with Touch ID or Apple Watch.
+
+## Diagnostics
+
+Build and run local checks with:
+
+```sh
+./scripts/check.sh
+```
+
+The gate compiles the app without signing, tests decision policies and selected runtime
+methods with synthetic inputs, and checks localization parity. It does not prove real
+Bluetooth, loginwindow, Keychain, permission, or signed-installation behavior.
+
+Read diagnostic events from a running build:
+
+```sh
+log show --predicate 'subsystem == "jp.sone.BLEUnlock"' --last 1h --info
+```
+
+Categories include `ble`, `lock`, `unlock`, `update`, and `device_info`. Add `--debug`
+when investigating rejected RSSI samples. Events contain fixed reasons, numeric RSSI,
+and status codes; they exclude passwords, device names, MAC addresses, UUIDs, and raw
+error descriptions. Review diagnostic output before sharing it.
+
+`password_typed` means events were posted, not that loginwindow accepted them.
+`unlock_ok source=notification` records a system unlock notification, including manual
+or Apple Watch unlocks. Wake attempts stop after one immediate request and at most two
+retries, five seconds apart; macOS controls when the resulting user-activity assertion
+expires according to the display-sleep setting.
 
 ## Troubleshooting
 
