@@ -21,7 +21,7 @@ Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
 - Kilit açma kapalıyken Erişilebilirlik istemi ve sentetik Fn olayları kaldırıldı;
   açıkken resmi event-post izin API'leri kullanılır (`3b274a4`).
 
-## Yerel kurulum — otomatik kilitleme ve parolasız ekran uyandırma
+## Yerel kurulum — otomatik kilitleme ve açma ayarları etkin
 
 - Kullanıcı onayıyla Release uygulaması `/Applications/BLEUnlock.app` konumuna kuruldu.
   Intel ve Apple Silicon ikili dosyası, Kaan ERGUN Developer ID imzası ve hardened
@@ -30,10 +30,12 @@ Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
   Kurulu kodu yukarıdaki commit ve dev-log'daki SHA-256 tanımlar. Release yayımlanmadı.
 - İlk kurulumda `unlockRSSI=1`, `wakeWithoutUnlocking=true` seçildi; bu hem parola
   yazmayı hem yakınlıkla uyandırmayı kapattı. Kullanıcı yaklaşınca ekranın açılmadığını
-  bildirdi ve eşiği menüden değiştirdiğini doğruladı. 23:27:52 ölçümünde `unlockRSSI=-55`,
-  `wakeWithoutUnlocking=true`, `wakeOnProximity=true`: ekran uyandırma ayarlardan etkin,
-  parola yazma kapalı. `lockRSSI=-75`, cihaz seçimi ve açılış tercihi korundu. Keychain
-  parolası okunmadı, değiştirilmedi veya yedeğe alınmadı.
+  bildirdi ve eşiği menüden değiştirdiğini doğruladı. Ardından asıl otomatik açma
+  işlevinin geri gelmesini istedi; `wakeWithoutUnlocking=false` yapılıp uygulama
+  yeniden başlatıldı. 23:33:09 ölçümünde `unlockRSSI=-55`, `lockRSSI=-75`,
+  `wakeOnProximity=true`: otomatik açma ayarlardan etkin. Cihaz seçimi ve açılış
+  tercihi korundu. Parola araçlarla okunmadı, değiştirilmedi veya yedeğe alınmadı.
+  Uygulamanın normal başlangıç Keychain akışı modal bekleme olmadan tamamlandı.
 - Uygulama çalıştırıldı; Bluetooth açık durumu, kayıtlı cihazla bağlantı ve sinyal
   alınamadığında gerçek ekran kilitleme bildirimi gözlendi. Bu, tüm telefon mesafe
   senaryolarının kabul testi değildir.
@@ -42,13 +44,16 @@ Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
 - Yaklaşma sorunu incelemesinde Bluetooth servisi yeniden başlamamıştı; canlı RSSI
   okumaları sürüyordu. Mevcut sinyal yeni eşiği karşılıyor; yeni ayarla tam
   uzaklaşma/yaklaşma çevrimi henüz gözlenmedi.
+- Sistem Ayarları'nda BLEUnlock için kontrol izni açık görüldü. Yeniden başlatılan
+  uygulama Bluetooth bağlantısını kurdu; başarılı parola gönderimi/kilit açma
+  çevrimi henüz canlı kanıtla doğrulanmadı.
 
 ## Açık doğrulama ve kararlar
 
 - Menü görsel doğrulaması bilgisayar aracı `timeoutReached` / `cgWindowNotFound`
   hataları nedeniyle tamamlanamadı. Tam uzaklaşma/yaklaşma matrisi, yeniden oturum
-  açıldığında login item çalışması, otomatik parola girişi ve yeni ayarla yakınlıkla
-  uyandırma doğrulanmadı. Otomatik parola girişi bilinçli olarak kapalıdır.
+  açıldığında login item çalışması ve yeniden etkinleştirilmiş otomatik açmanın tam
+  uzaklaşma/yaklaşma çevrimi doğrulanmadı. Sistem Ayarları izin satırı ayrıca görüldü.
 - Blok/Return öncesi kontrol, kontrol ile sistem geneli CGEvent teslimi arasındaki yarışı
   ortadan kaldırmaz. Tek uçuşta açma, Keychain/modal yolunun ayrılması, konsol/SecureInput
   kapıları ve macOS kilit ekranı davranışı Faz 2'de açık kalır.
@@ -62,6 +67,8 @@ Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
 
 ## Sonraki net adım
 
-1. Otomatik parola girişini açmadan önce Faz 2 güvenli açma kapsamını onayla — yaklaşık
-   5–10 dakika karar görüşmesi, bu sohbet ve yerel repo. Bu yeni faz global kurala
-   göre ayrıca onaylanır; mevcut yalnız kilitleme kullanımı bunu beklemez.
+1. Yeniden etkinleştirilen otomatik açmanın fiziksel uzaklaşma/yaklaşma çevrimini
+   doğrula — yaklaşık 2–3 dakika, bu Mac ve kayıtlı cihaz; fiziksel hareket kullanıcıyı
+   gerektirir, ek ayar kararı yoktur.
+2. Faz 2 güvenli açma kapsamını kararlaştır — yaklaşık 5–10 dakika, bu sohbet ve
+   yerel repo. Mevcut davranış geri getirildi; bu yeni faz ayrıca onaylanır.

@@ -212,3 +212,35 @@ ettiğini netleştirdi. Salt okunur süreç, tercih, kaynak ve log incelemesi ya
 İnceleme sırasında uygulama/servis durdurulmadı; ayar veya kod değiştirilmedi. Derleme
 ve testler yeniden çalıştırılmadı. Yeni -55 ayarıyla fiziksel uzaklaşma/yaklaşma çevrimi
 henüz doğrulanmadı; uyandırma ayarlardan etkin, otomatik parola girişi kapalıdır.
+
+## 2026-10-19 23:29–23:33 — otomatik açma davranışının geri getirilmesi
+
+Kullanıcı yaklaşınca yalnız ekranın uyanmasını değil, uygulamanın kayıtlı parolayla
+kilidi açan asıl işlevini istedi. Kurulumda bu işlevin kapatılması kullanım beklentisini
+karşılamamıştı. Kurulu kod `3b274a4` değiştirilmeden yalnız `wakeWithoutUnlocking`
+tercihi false yapıldı. Son okumalar: `unlockRSSI=-55`, `lockRSSI=-75`,
+`wakeOnProximity=true`, `wakeWithoutUnlocking=false` (23:33:09).
+
+Sonradan erişilebilen olay kaydı, önceki sorunu doğrudan gösterdi:
+
+- 23:27:37.922: `wake_request attempt=1 status=0`.
+- 23:27:38.016: `display_wake`; ardından `unlock_skipped reason=wakeWithoutUnlocking`.
+
+Sistem Ayarları → Privacy & Security → Device Control and Data Access ekranındaki
+BLEUnlock anahtarı açık görüldü; izin anahtarı değiştirilmedi. Sistem TCC veritabanının
+salt okunur sorgusu `authorization denied` verdi; bunun yerine izin arayüzü kullanıldı.
+BLEUnlock menüsünün AX okuması yine `timeoutReached` verdi; tam uygulama menüsü
+görsel kontrolü yapılmış sayılmaz.
+
+Doğrulanmış eski BLEUnlock süreci PID 14114 durduruldu ve aynı kurulu paket yeniden
+başlatıldı: PID 29772, başlangıç 23:32:11. 23:32:20'de Bluetooth state=5,
+23:32:26'da `connection_established` ve aktif moda geçiş görüldü. 23:32:47 süreç
+örneği ana thread'in normal AppKit olay döngüsünde olduğunu gösterdi; başlangıçta
+Keychain veya izin modalında bekleme saptanmadı. Parola araçlarla okunmadı/girilmedi;
+uygulamanın mevcut normal Keychain başlangıç akışı kullanıldı. Bluetooth servisi
+aynı PID 604 olarak çalışmayı sürdürdü.
+
+Kaynak değişmediğinden derleme/headless testler tekrarlanmadı. Ayarların etkin olması,
+henüz gerçek parola gönderimi veya başarılı kilit açma kanıtı değildir; yeni ayarla
+fiziksel uzaklaşma/yaklaşma çevrimi beklenir. Faz 2'de kayıtlı CGEvent yarışları ve
+gecikmiş callback sınırlamaları bu tercih düzeltmesiyle çözülmüş sayılmaz.
