@@ -56,13 +56,14 @@ Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
   416 ms sonra `unlock_ok` geldi; kullanıcı Touch ID müdahalesi olmadan sorunsuz
   açıldığını doğruladı. 23:43'te ikinci çevrimde kilitleme, uyandırma ve açma
   kesintisiz kayda geçti; parola gönderme çağrısından açılmaya 318 ms ölçüldü.
+  23:45'te üçüncü otomatik açma 306 ms ile kaydedildi.
 
 ## Açık doğrulama ve kararlar
 
 - Menü görsel doğrulaması bilgisayar aracı `timeoutReached` / `cgWindowNotFound`
   hataları nedeniyle tamamlanamadı. Tam uzaklaşma/yaklaşma matrisi, yeniden oturum
-  açıldığında login item çalışması doğrulanmadı. İzin onarımı sonrası iki otomatik
-  açma ve bir tam kilitleme/uyandırma/açma çevrimi kaydedildi; bu, tam donanım
+  açıldığında login item çalışması doğrulanmadı. İzin onarımı sonrası üç otomatik
+  açma ve iki tam kilitleme/uyandırma/açma çevrimi kaydedildi; bu, tam donanım
   matrisi veya tüm macOS kilit ekranı durumlarının kabul testi değildir.
 - Blok/Return öncesi kontrol, kontrol ile sistem geneli CGEvent teslimi arasındaki yarışı
   ortadan kaldırmaz. Tek uçuşta açma, Keychain/modal yolunun ayrılması, konsol/SecureInput

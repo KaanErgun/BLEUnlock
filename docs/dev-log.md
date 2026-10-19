@@ -245,7 +245,7 @@ henüz gerçek parola gönderimi veya başarılı kilit açma kanıtı değildir
 fiziksel uzaklaşma/yaklaşma çevrimi beklenir. Faz 2'de kayıtlı CGEvent yarışları ve
 gecikmiş callback sınırlamaları bu tercih düzeltmesiyle çözülmüş sayılmaz.
 
-## 2026-10-19 23:34–23:43 — imza değişiminden sonra otomatik açma izninin onarımı
+## 2026-10-19 23:34–23:46 — imza değişiminden sonra otomatik açma izninin onarımı
 
 Kurulu kod `3b274a4`, inceleme başlangıcı repo HEAD `5be7704`. Kullanıcı makinenin
 uyandığını fakat parmak iziyle kendisinin açmak zorunda kaldığını bildirdi.
@@ -268,7 +268,8 @@ uyandığını fakat parmak iziyle kendisinin açmak zorunda kaldığını bildi
   PID 31676 ile başlatıldı. `codesign --verify --deep --strict` çıkış 0;
   Team ID `NG4TFJYB52`, binary SHA-256
   `6b7f9b0ae87a75e8d864b76c4d984d73a34925e3292e0c98b3279ac55b20543f` değişmedi.
-  Bluetooth servisi aynı PID 604 olarak çalıştı; parola okunmadı/değiştirilmedi.
+  Bluetooth servisi aynı PID 604 olarak çalıştı; tanılama araçlarıyla parola
+  okunmadı/değiştirilmedi. Uygulama kendi normal Keychain açma akışını kullandı.
 
 ### Ölçülmüş sonuç
 
@@ -283,6 +284,9 @@ uyandığını fakat parmak iziyle kendisinin açmak zorunda kaldığını bildi
   `.478` `lock_verified`, 23:43:28.595 `display_sleep`; 23:43:41.382 `presence=true`,
   `.453` `display_wake`, `.960` `password_typed`; 23:43:42.278 `unlock_ok`.
   İkinci açılmada parola gönderme çağrısından bildirime 318 ms ölçüldü.
+- Üçüncü çevrim: 23:44:55.494 `lock_verified`, 23:45:00.625 `display_sleep`,
+  23:45:01.476 `display_wake`, `.982` `password_typed`, 23:45:02.288 `unlock_ok`;
+  üçüncü açılmada 306 ms ölçüldü.
 - Kanıt: `build/evidence/local-install/unlock-permission-renewed.log` ve
   `build/evidence/local-install/unlock-after-permission-repair.log`; filtreli yerel
   tanılama dosyalarıdır, parola/cihaz kimliği içermez.
