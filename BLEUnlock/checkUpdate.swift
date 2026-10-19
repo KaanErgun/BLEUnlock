@@ -1,4 +1,7 @@
 import Cocoa
+import os
+
+private let updateLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "jp.sone.BLEUnlock", category: "update")
 
 private let KEY = "lastUpdateCheck"
 private let INTERVAL = 24.0 * 60 * 60
@@ -13,9 +16,15 @@ func checkUpdate() {
 }
 
 private func doCheckUpdate() {
+    updateLogger.info("update_check_requested")
     var request = URLRequest(url: URL(string: "https://api.github.com/repos/KaanErgun/BLEUnlock/releases/latest")!)
     request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
     let task = URLSession.shared.dataTask(with: request, completionHandler: { data, response, error in
+        if let error = error {
+            updateLogger.error("update_check_failed code=\((error as NSError).code)")
+        } else if let response = response as? HTTPURLResponse {
+            updateLogger.info("update_response status=\(response.statusCode)")
+        }
         if let jsondata = data {
             if let json = try? JSONSerialization.jsonObject(with: jsondata) {
                 if let dict = json as? [String:Any] {

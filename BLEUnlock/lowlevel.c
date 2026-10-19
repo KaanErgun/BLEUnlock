@@ -2,10 +2,10 @@
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <IOKit/IOKitLib.h>
 
-void wakeDisplay(void)
+IOReturn wakeDisplay(void)
 {
     static IOPMAssertionID assertionID;
-    IOPMAssertionDeclareUserActivity(CFSTR("BLEUnlock"), kIOPMUserActiveLocal, &assertionID);
+    return IOPMAssertionDeclareUserActivity(CFSTR("BLEUnlock"), kIOPMUserActiveLocal, &assertionID);
 }
 
 void sleepDisplay(void)

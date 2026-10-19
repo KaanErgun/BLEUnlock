@@ -1,5 +1,3 @@
-import Foundation
-
 enum UnlockSkipReason: String {
     case manualLock
     case absent
@@ -34,5 +32,6 @@ func isForeignUnlock(now: Double, unlockedAt: Double, window: Double = 10) -> Bo
 }
 
 func parseThreshold(_ text: String) -> Int? {
-    Int((text as NSString).intValue)
+    guard let value = Int(text), (-100 ... -1).contains(value) else { return nil }
+    return value
 }

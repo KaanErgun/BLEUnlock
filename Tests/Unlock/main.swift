@@ -48,7 +48,10 @@ for text in ["", "a", String(repeating: "x", count: 20), String(repeating: "x", 
 for now in [0.0, 99.0, 100.0, 109.999, 110.0, 111.0] {
     check(isForeignUnlock(now: now, unlockedAt: 100) == (now >= 110), "foreign unlock boundary")
 }
-for text in ["", "-70", "0", "127", "-100", "-1", "bad", " -30", "-30suffix", "-70.5"] {
-    check(parseThreshold(text) == Int((text as NSString).intValue), "threshold legacy equivalence")
+for value in -100 ... -1 {
+    check(parseThreshold(String(value)) == value, "valid threshold: \(value)")
+}
+for text in ["", "0", "127", "-101", "bad", " -30", "-30suffix", "-70.5", "999999999999999999999999"] {
+    check(parseThreshold(text) == nil, "invalid threshold: \(text)")
 }
 print("Unlock: \(checks) checks passed")

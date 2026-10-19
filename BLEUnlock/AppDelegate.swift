@@ -1,6 +1,10 @@
 import Cocoa
 import Quartz
 import ServiceManagement
+import os
+
+private let lockLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "jp.sone.BLEUnlock", category: "lock")
+private let unlockLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "jp.sone.BLEUnlock", category: "unlock")
 
 func t(_ key: String) -> String {
     return NSLocalizedString(key, comment: "")
@@ -26,6 +30,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     var nowPlayingWasPlaying = false
     var aboutBox: AboutBox? = nil
     var wakeTimer: Timer?
+    var wakeAttempts = 0
     var manualLock = false
     var unlockedAt = 0.0
     var inScreensaver = false
@@ -184,7 +189,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             { (playing) in
                 self.nowPlayingWasPlaying = playing
                 if self.nowPlayingWasPlaying {
-                    print("pause")
+                    lockLogger.info("media_pause_requested")
                     MRMediaRemoteSendCommand(MRCommandPause, nil)
                 }
             }
@@ -194,7 +199,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     func playNowPlaying() {
         guard prefs.bool(forKey: "pauseItunes") else { return }
         if nowPlayingWasPlaying {
-            print("play")
+            unlockLogger.info("media_play_requested")
             Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false, block: { _ in
                 MRMediaRemoteSendCommand(MRCommandPlay, nil)
                 self.nowPlayingWasPlaying = false
@@ -203,16 +208,53 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func lockOrSaveScreen() {
+        lockLogger.info("lock_requested")
         if prefs.bool(forKey: "screensaver") {
             NSWorkspace.shared.launchApplication("ScreenSaverEngine")
         } else {
             if SACLockScreenImmediate() != 0 {
-                print("Failed to lock screen")
+                lockLogger.error("lock_failed")
             }
             if prefs.bool(forKey: "sleepDisplay") {
-                print("sleep display")
+                lockLogger.info("display_sleep_requested")
                 sleepDisplay()
             }
+        }
+    }
+
+    func cancelWakeAttempts() {
+        wakeTimer?.invalidate()
+        wakeTimer = nil
+        wakeAttempts = 0
+    }
+
+    func startWakeAttempts() {
+        cancelWakeAttempts()
+        guard displaySleep && !systemSleep && !manualLock && ble.presence &&
+            ble.unlockRSSI != ble.UNLOCK_DISABLED && prefs.bool(forKey: "wakeOnProximity") else { return }
+        requestDisplayWake()
+        // Bound the user-activity assertion: one immediate request and two retries.
+        let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            guard self.displaySleep && !self.systemSleep && !self.manualLock && self.ble.presence &&
+                self.ble.unlockRSSI != self.ble.UNLOCK_DISABLED && self.prefs.bool(forKey: "wakeOnProximity") else {
+                self.cancelWakeAttempts()
+                return
+            }
+            self.requestDisplayWake()
+            if self.wakeAttempts >= 3 { self.cancelWakeAttempts() }
+        }
+        wakeTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func requestDisplayWake() {
+        wakeAttempts += 1
+        let status = wakeDisplay()
+        if status == 0 {
+            lockLogger.info("wake_request attempt=\(self.wakeAttempts) status=\(status)")
+        } else {
+            lockLogger.error("wake_request attempt=\(self.wakeAttempts) status=\(status)")
         }
     }
 
@@ -223,17 +265,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                     NSUserNotificationCenter.default.removeDeliveredNotification(un)
                     userNotification = nil
                 }
-                if displaySleep && !systemSleep && prefs.bool(forKey: "wakeOnProximity") {
-                    print("Waking display")
-                    wakeDisplay()
-                    wakeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true, block: { _ in
-                        print("Retrying waking display")
-                        wakeDisplay()
-                    })
-                }
+                startWakeAttempts()
                 tryUnlockScreen()
             }
         } else {
+            cancelWakeAttempts()
             if (!isScreenLocked() && ble.lockRSSI != ble.LOCK_DISABLED) {
                 pauseNowPlaying()
                 lockOrSaveScreen()
@@ -244,21 +280,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
     }
 
-    func fakeKeyStrokes(_ string: String) {
-        let src = CGEventSource(stateID: .hidSystemState)
+    func fakeKeyStrokes(_ string: String) -> Bool {
+        guard let src = CGEventSource(stateID: .hidSystemState) else { return false }
         // Keep the existing limit of 20 UTF-16 code units per event.
         for chunk in chunksUTF16(string) {
-            let pressEvent = CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: true)
+            guard let pressEvent = CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: true),
+                  let releaseEvent = CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: false) else { return false }
             chunk.withUnsafeBufferPointer {
-                pressEvent?.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress!)
+                pressEvent.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress!)
             }
-            pressEvent?.post(tap: .cghidEventTap)
-            CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: false)?.post(tap: .cghidEventTap)
+            // A concurrent Watch/Touch ID unlock can change focus during Keychain access.
+            guard isScreenLocked() else { return false }
+            pressEvent.post(tap: .cghidEventTap)
+            releaseEvent.post(tap: .cghidEventTap)
         }
         
         // Return key
-        CGEvent(keyboardEventSource: src, virtualKey: 52, keyDown: true)?.post(tap: .cghidEventTap)
-        CGEvent(keyboardEventSource: src, virtualKey: 52, keyDown: false)?.post(tap: .cghidEventTap)
+        guard let pressReturn = CGEvent(keyboardEventSource: src, virtualKey: 52, keyDown: true),
+              let releaseReturn = CGEvent(keyboardEventSource: src, virtualKey: 52, keyDown: false),
+              isScreenLocked() else { return false }
+        pressReturn.post(tap: .cghidEventTap)
+        releaseReturn.post(tap: .cghidEventTap)
+        return true
     }
 
     func isScreenLocked() -> Bool {
@@ -277,7 +320,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             systemSleep: systemSleep, displaySleep: displaySleep,
             wakeWithoutUnlocking: prefs.bool(forKey: "wakeWithoutUnlocking"))
         // Screensaver dismissal still precedes the wake-only guard.
-        if let reason = skipReason, reason != .wakeWithoutUnlocking { return }
+        if let reason = skipReason, reason != .wakeWithoutUnlocking {
+            unlockLogger.info("unlock_skipped reason=\(reason.rawValue, privacy: .public)")
+            return
+        }
 
         if inScreensaver {
             // In screensaver, make sure Login panel is displayed
@@ -287,38 +333,56 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             CGEvent(keyboardEventSource: src, virtualKey: 0x35, keyDown: false)?.post(tap: .cghidEventTap)
         }
 
-        guard skipReason != .wakeWithoutUnlocking else { return }
+        guard skipReason != .wakeWithoutUnlocking else {
+            unlockLogger.info("unlock_skipped reason=wakeWithoutUnlocking")
+            return
+        }
 
-        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false, block: { _ in
-            guard self.isScreenLocked() else { return }
-            guard let password = self.fetchPassword(warn: true) else { return }
-            
-            print("Entering password")
+        unlockLogger.info("unlock_attempt")
+        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false, block: { [weak self] _ in
+            guard let self = self else { return }
+            guard self.isScreenLocked() else {
+                unlockLogger.info("unlock_skipped reason=not_locked")
+                return
+            }
+            guard let password = self.fetchPassword(warn: true) else {
+                unlockLogger.error("unlock_skipped reason=password_unavailable")
+                return
+            }
+
+            guard self.fakeKeyStrokes(password) else {
+                unlockLogger.info("unlock_skipped reason=typing_aborted")
+                return
+            }
             self.unlockedAt = Date().timeIntervalSince1970
-            self.fakeKeyStrokes(password)
+            unlockLogger.info("password_typed")
+            Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
+                guard let self = self else { return }
+                if self.isScreenLocked() {
+                    unlockLogger.info("unlock_still_locked")
+                }
+            }
             self.playNowPlaying()
             self.runScript("unlocked")
         })
     }
 
     @objc func onDisplayWake() {
-        print("display wake")
-        //unlockedAt = Date().timeIntervalSince1970
+        lockLogger.info("display_wake")
         displaySleep = false
-        wakeTimer?.invalidate()
-        wakeTimer = nil
+        cancelWakeAttempts()
         tryUnlockScreen()
     }
 
     @objc func onDisplaySleep() {
-        print("display sleep")
+        lockLogger.info("display_sleep")
         displaySleep = true
     }
 
     @objc func onSystemWake() {
-        print("system wake")
+        lockLogger.info("system_wake")
         Timer.scheduledTimer(withTimeInterval: 1, repeats: false, block: { _ in
-            print("delayed system wake job")
+            lockLogger.info("system_wake_ready")
             NSApp.setActivationPolicy(.accessory) // Hide Dock icon again
             self.systemSleep = false
             self.tryUnlockScreen()
@@ -326,8 +390,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
     
     @objc func onSystemSleep() {
-        print("system sleep")
+        lockLogger.info("system_sleep")
         systemSleep = true
+        cancelWakeAttempts()
         // Set activation policy to regular, so the CBCentralManager can scan for peripherals
         // when the Bluetooth will become on again.
         // This enables Dock icon but the screen is off anyway.
@@ -335,8 +400,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func onUnlock() {
+        cancelWakeAttempts()
+        unlockLogger.info("unlock_ok source=notification")
         Timer.scheduledTimer(withTimeInterval: 2, repeats: false, block: { _ in
-            print("onUnlock")
+            unlockLogger.info("unlock_notification_processed")
             if isForeignUnlock(now: Date().timeIntervalSince1970, unlockedAt: self.unlockedAt) {
                 if self.ble.unlockRSSI != self.ble.UNLOCK_DISABLED {
                     self.runScript("intruded")
@@ -350,13 +417,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         })
     }
 
+    @objc func onLock() {
+        lockLogger.info("lock_verified source=notification")
+    }
+
     @objc func onScreensaverStart() {
-        print("screensaver start")
+        lockLogger.info("screensaver_start")
         inScreensaver = true
     }
 
     @objc func onScreensaverStop() {
-        print("screensaver stop")
+        lockLogger.info("screensaver_stop")
         inScreensaver = false
     }
 
@@ -373,6 +444,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func monitorDevice(uuid: UUID) {
+        cancelWakeAttempts()
         connected = false
         statusItem.button?.image = NSImage(named: "StatusBarDisconnected")
         monitorMenuItem?.title = t("not_detected")
@@ -419,7 +491,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         var item: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         if (status == errSecItemNotFound) {
-            print("Password is not stored")
+            unlockLogger.error("password_unavailable status=not_found")
             if warn {
                 errorModal(t("password_not_set"))
             }
@@ -466,14 +538,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         msg.window.title = "BLEUnlock"
         
         let txt = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 20))
-        txt.placeholderString = String(ble.thresholdRSSI)
+        txt.stringValue = String(ble.thresholdRSSI)
         msg.accessoryView = txt
         txt.becomeFirstResponder()
         NSApp.activate(ignoringOtherApps: true)
         let response = msg.runModal()
         
         if (response == .alertFirstButtonReturn) {
-            guard let val = parseThreshold(txt.stringValue) else { return }
+            guard let val = parseThreshold(txt.stringValue) else {
+                lockLogger.info("threshold_rejected")
+                NSSound.beep()
+                return
+            }
             ble.thresholdRSSI = val
             prefs.set(val, forKey: "thresholdRSSI")
         }
@@ -483,6 +559,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         let value = !prefs.bool(forKey: "wakeOnProximity")
         menuItem.state = value ? .on : .off
         prefs.set(value, forKey: "wakeOnProximity")
+        if !value { cancelWakeAttempts() }
     }
 
     @objc func setLockRSSI(_ menuItem: NSMenuItem) {
@@ -495,6 +572,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         let value = menuItem.tag
         prefs.set(value, forKey: "unlockRSSI")
         ble.unlockRSSI = value
+        if value == ble.UNLOCK_DISABLED { cancelWakeAttempts() }
     }
 
     @objc func setTimeout(_ menuItem: NSMenuItem) {
@@ -548,6 +626,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func lockNow() {
+        cancelWakeAttempts()
         guard !isScreenLocked() else { return }
         manualLock = true
         pauseNowPlaying()
@@ -674,11 +753,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             constructMenu()
         }
         ble.delegate = self
-        if let str = prefs.string(forKey: "device") {
-            if let uuid = UUID(uuidString: str) {
-                monitorDevice(uuid: uuid)
-            }
-        }
         let lockRSSI = prefs.integer(forKey: "lockRSSI")
         if lockRSSI != 0 {
             ble.lockRSSI = lockRSSI
@@ -701,6 +775,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             ble.proximityTimeout = Double(lockDelay)
         }
 
+        if let str = prefs.string(forKey: "device") {
+            if let uuid = UUID(uuidString: str) {
+                monitorDevice(uuid: uuid)
+            }
+        }
         NSUserNotificationCenter.default.delegate = self
 
         let nc = NSWorkspace.shared.notificationCenter;
@@ -710,6 +789,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         nc.addObserver(self, selector: #selector(onSystemWake), name: NSWorkspace.didWakeNotification, object: nil)
 
         let dnc = DistributedNotificationCenter.default
+        dnc.addObserver(self, selector: #selector(onLock), name: NSNotification.Name(rawValue: "com.apple.screenIsLocked"), object: nil)
         dnc.addObserver(self, selector: #selector(onUnlock), name: NSNotification.Name(rawValue: "com.apple.screenIsUnlocked"), object: nil)
         dnc.addObserver(self, selector: #selector(onScreensaverStart), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstart"), object: nil)
         dnc.addObserver(self, selector: #selector(onScreensaverStop), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstop"), object: nil)
@@ -727,5 +807,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
     
     func applicationWillTerminate(_ aNotification: Notification) {
+        cancelWakeAttempts()
     }
 }
