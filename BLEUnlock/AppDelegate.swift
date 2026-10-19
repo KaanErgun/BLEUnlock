@@ -736,14 +736,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func checkAccessibility() {
-        let key = kAXTrustedCheckOptionPrompt.takeRetainedValue() as String
-        if (!AXIsProcessTrustedWithOptions([key: true] as CFDictionary)) {
-            // Sometimes Prompt option above doesn't work.
-            // Actually trying to send key may open that dialog.
-            let src = CGEventSource(stateID: .hidSystemState)
-            // "Fn" key down and up
-            CGEvent(keyboardEventSource: src, virtualKey: 63, keyDown: true)?.post(tap: .cghidEventTap)
-            CGEvent(keyboardEventSource: src, virtualKey: 63, keyDown: false)?.post(tap: .cghidEventTap)
+        guard ble.unlockRSSI != ble.UNLOCK_DISABLED && !prefs.bool(forKey: "wakeWithoutUnlocking") else { return }
+        if !CGPreflightPostEventAccess() {
+            CGRequestPostEventAccess()
         }
     }
 

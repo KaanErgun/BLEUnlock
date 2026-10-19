@@ -10,6 +10,18 @@ let unlockLogger = TestLogger()
 var wakeRequests = 0
 func wakeDisplay() -> Int { wakeRequests += 1; return 0 }
 func checkUpdate() {}
+var postEventAccessGranted = false
+var postEventPreflights = 0
+var postEventRequests = 0
+func CGPreflightPostEventAccess() -> Bool {
+    postEventPreflights += 1
+    return postEventAccessGranted
+}
+@discardableResult
+func CGRequestPostEventAccess() -> Bool {
+    postEventRequests += 1
+    return postEventAccessGranted
+}
 
 final class TestPreferences {
     var values: [String: Any] = ["wakeOnProximity": true]
@@ -225,5 +237,23 @@ for creation in [1, 2, 5, 6] {
     eventCreationFailureAt = creation
     check(!app.fakeKeyStrokes(syntheticText), "event allocation failure aborts: \(creation)")
     check(postedEvents.count == (creation < 3 ? 0 : 4), "failed event pair is never partially posted")
+}
+
+for (label, unlockEnabled, wakeOnly, accessGranted, expectedPreflights, expectedRequests) in [
+    ("unlock disabled", false, false, false, 0, 0),
+    ("wake only", true, true, false, 0, 0),
+    ("access already granted", true, false, true, 1, 0),
+    ("access required", true, false, false, 1, 1),
+] {
+    let app = keyApp([])
+    if !unlockEnabled { app.ble.unlockRSSI = app.ble.UNLOCK_DISABLED }
+    app.prefs.set(wakeOnly, forKey: "wakeWithoutUnlocking")
+    postEventAccessGranted = accessGranted
+    postEventPreflights = 0
+    postEventRequests = 0
+    app.checkAccessibility()
+    check(postEventPreflights == expectedPreflights, "access preflight: \(label)")
+    check(postEventRequests == expectedRequests, "access request: \(label)")
+    check(postedEvents.isEmpty && eventCreations == 0, "permission check never synthesizes keys: \(label)")
 }
 print("AppRuntime: \(checks) checks passed (extracted production methods; platform stubs)")

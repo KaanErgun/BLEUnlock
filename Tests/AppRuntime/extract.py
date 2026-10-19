@@ -10,7 +10,7 @@ root = Path(__file__).resolve().parents[2]
 app_methods = [
     "cancelWakeAttempts", "startWakeAttempts", "requestDisplayWake", "fakeKeyStrokes",
     "updatePresence", "onDisplayWake", "onSystemSleep", "onUnlock",
-    "toggleWakeOnProximity", "setUnlockRSSI", "lockNow",
+    "toggleWakeOnProximity", "setUnlockRSSI", "lockNow", "checkAccessibility",
 ]
 configurations = {
     "AppRuntime": ("AppDelegate.swift", app_methods),
