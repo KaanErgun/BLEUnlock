@@ -21,28 +21,34 @@ Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
 - Kilit açma kapalıyken Erişilebilirlik istemi ve sentetik Fn olayları kaldırıldı;
   açıkken resmi event-post izin API'leri kullanılır (`3b274a4`).
 
-## Yerel kurulum — yalnız otomatik kilitleme ile kullanımda
+## Yerel kurulum — otomatik kilitleme ve parolasız ekran uyandırma
 
 - Kullanıcı onayıyla Release uygulaması `/Applications/BLEUnlock.app` konumuna kuruldu.
   Intel ve Apple Silicon ikili dosyası, Kaan ERGUN Developer ID imzası ve hardened
   runtime doğrulandı. Bundle id `jp.sone.BLEUnlock` korundu; Team ID `NG4TFJYB52`.
 - Bu bir yerel Faz 1 derlemesidir; pazarlama sürümü/build numarası hâlâ `1.12.2 (796)`.
   Kurulu kodu yukarıdaki commit ve dev-log'daki SHA-256 tanımlar. Release yayımlanmadı.
-- `unlockRSSI=1`, `wakeWithoutUnlocking=true`: parola yazma ve yakınlıkla uyandırma
-  kapalı. Önceki cihaz seçimi, `lockRSSI=-75` ve açılış tercihi korundu. Keychain
+- İlk kurulumda `unlockRSSI=1`, `wakeWithoutUnlocking=true` seçildi; bu hem parola
+  yazmayı hem yakınlıkla uyandırmayı kapattı. Kullanıcı yaklaşınca ekranın açılmadığını
+  bildirdi ve eşiği menüden değiştirdiğini doğruladı. 23:27:52 ölçümünde `unlockRSSI=-55`,
+  `wakeWithoutUnlocking=true`, `wakeOnProximity=true`: ekran uyandırma ayarlardan etkin,
+  parola yazma kapalı. `lockRSSI=-75`, cihaz seçimi ve açılış tercihi korundu. Keychain
   parolası okunmadı, değiştirilmedi veya yedeğe alınmadı.
 - Uygulama çalıştırıldı; Bluetooth açık durumu, kayıtlı cihazla bağlantı ve sinyal
   alınamadığında gerçek ekran kilitleme bildirimi gözlendi. Bu, tüm telefon mesafe
   senaryolarının kabul testi değildir.
 - Önceki uygulama ve ayarlar özel kullanıcı dizininde yedeklendi. Hash doğrulaması
   ve geçici dizine uygulama geri yükleme kontrolü geçti; yollar/komutlar dev-log'da.
+- Yaklaşma sorunu incelemesinde Bluetooth servisi yeniden başlamamıştı; canlı RSSI
+  okumaları sürüyordu. Mevcut sinyal yeni eşiği karşılıyor; yeni ayarla tam
+  uzaklaşma/yaklaşma çevrimi henüz gözlenmedi.
 
 ## Açık doğrulama ve kararlar
 
 - Menü görsel doğrulaması bilgisayar aracı `timeoutReached` / `cgWindowNotFound`
   hataları nedeniyle tamamlanamadı. Tam uzaklaşma/yaklaşma matrisi, yeniden oturum
-  açıldığında login item çalışması, otomatik parola girişi ve yakınlıkla uyandırma
-  doğrulanmadı. Son iki özellik bu kurulumda bilinçli olarak kapalıdır.
+  açıldığında login item çalışması, otomatik parola girişi ve yeni ayarla yakınlıkla
+  uyandırma doğrulanmadı. Otomatik parola girişi bilinçli olarak kapalıdır.
 - Blok/Return öncesi kontrol, kontrol ile sistem geneli CGEvent teslimi arasındaki yarışı
   ortadan kaldırmaz. Tek uçuşta açma, Keychain/modal yolunun ayrılması, konsol/SecureInput
   kapıları ve macOS kilit ekranı davranışı Faz 2'de açık kalır.

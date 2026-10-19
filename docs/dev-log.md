@@ -187,3 +187,28 @@ kanıtı süreç, imza ve uygulamaya filtrelenmiş loglardır. Geniş tanılama 
 yalnız ilgili uygulamanın güvenli sayısal/sabit mesajları saklandı. Yeniden oturum açma,
 login item, kontrollü tam uzaklaşma/yaklaşma matrisi ve parola ile otomatik açma
 çalıştırılmadı. Uygulama yalnız kilitleme modunda açık bırakıldı.
+
+## 2026-10-19 23:24–23:28 — yaklaşınca ekranın açılmaması
+
+Kurulu kod `3b274a4`; repo HEAD `497a360`. Kullanıcı uzaklaşınca ekranın kilitlendiğini,
+geri dönünce açılmadığını bildirdi; ardından Bluetooth cihazlarının çalışmaya devam
+ettiğini netleştirdi. Salt okunur süreç, tercih, kaynak ve log incelemesi yapıldı.
+
+- `bluetoothd` PID 604, başlangıç 2026-10-18 21:47:50; launchd `runs=1`,
+  `last exit code=(never exited)`. Servis çöküp yeniden başlamış görünmüyor.
+- BLEUnlock PID 14114, başlangıç 21:47:26; kurulu binary SHA-256 önceki kurulumla aynı.
+- İnceleme başında `unlockRSSI=1` bulundu. `AppDelegate.updatePresence` ve
+  `startWakeAttempts` bu değerde uyandırmayı engelliyor. İlk kurulumdaki yalnız
+  kilitleme seçimi bildirilen davranışı açıklıyor; Bluetooth çökmesi çıkarımı yapılmadı.
+- Kullanıcı inceleme sırasında eşiği menüden değiştirdiğini doğruladı. Salt okunur
+  ölçümlerde sırasıyla 1, -30 ve -55 görüldü; 23:27:52'de -55 sabit kaldı.
+  `wakeWithoutUnlocking=true` ve `wakeOnProximity=true`, `lockRSSI=-75` ölçüldü.
+- 23:26:43–49 canlı log akışında dört geçerli RSSI okuması (-51, -51, -50, -51)
+  iki saniye aralıkla alındı. Bu sinyal -30 eşiğine ulaşmaz, -55 eşiğini karşılar.
+- Son 90 dakikanın filtrelenmiş uygulama geçmişi olay dökümü vermedi; olay anı
+  yakınlaşması doğrudan logdan yeniden kurulamadı. Bluetooth hata filtresindeki watchdog
+  kurma/kaldırma mesajları bir çökme veya timeout kanıtı olarak değerlendirilmedi.
+
+İnceleme sırasında uygulama/servis durdurulmadı; ayar veya kod değiştirilmedi. Derleme
+ve testler yeniden çalıştırılmadı. Yeni -55 ayarıyla fiziksel uzaklaşma/yaklaşma çevrimi
+henüz doğrulanmadı; uyandırma ayarlardan etkin, otomatik parola girişi kapalıdır.
