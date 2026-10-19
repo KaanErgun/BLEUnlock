@@ -246,19 +246,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func fakeKeyStrokes(_ string: String) {
         let src = CGEventSource(stateID: .hidSystemState)
-        // Send 20 characters per keyboard event. That seems to be the limit.
-        let PER = 20
-        let uniCharCount = string.utf16.count
-        var strIndex = string.utf16.startIndex
-        for offset in stride(from: 0, to: uniCharCount, by: PER) {
+        // Keep the existing limit of 20 UTF-16 code units per event.
+        for chunk in chunksUTF16(string) {
             let pressEvent = CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: true)
-            let len = offset + PER < uniCharCount ? PER : uniCharCount - offset
-            let buffer = UnsafeMutablePointer<UniChar>.allocate(capacity: len)
-            for i in 0..<len {
-                buffer[i] = string.utf16[strIndex]
-                strIndex = string.utf16.index(after: strIndex)
+            chunk.withUnsafeBufferPointer {
+                pressEvent?.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress!)
             }
-            pressEvent?.keyboardSetUnicodeString(stringLength: len, unicodeString: buffer)
             pressEvent?.post(tap: .cghidEventTap)
             CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: false)?.post(tap: .cghidEventTap)
         }
@@ -278,11 +271,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
     
     func tryUnlockScreen() {
-        guard !manualLock else { return }
-        guard ble.presence else { return }
-        guard ble.unlockRSSI != ble.UNLOCK_DISABLED else { return }
-        guard !systemSleep else { return }
-        guard !displaySleep else { return }
+        let skipReason = shouldAttemptUnlock(
+            manualLock: manualLock, presence: ble.presence,
+            unlockEnabled: ble.unlockRSSI != ble.UNLOCK_DISABLED,
+            systemSleep: systemSleep, displaySleep: displaySleep,
+            wakeWithoutUnlocking: prefs.bool(forKey: "wakeWithoutUnlocking"))
+        // Screensaver dismissal still precedes the wake-only guard.
+        if let reason = skipReason, reason != .wakeWithoutUnlocking { return }
 
         if inScreensaver {
             // In screensaver, make sure Login panel is displayed
@@ -292,7 +287,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             CGEvent(keyboardEventSource: src, virtualKey: 0x35, keyDown: false)?.post(tap: .cghidEventTap)
         }
 
-        guard !self.prefs.bool(forKey: "wakeWithoutUnlocking") else { return }
+        guard skipReason != .wakeWithoutUnlocking else { return }
 
         Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false, block: { _ in
             guard self.isScreenLocked() else { return }
@@ -342,7 +337,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onUnlock() {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: false, block: { _ in
             print("onUnlock")
-            if Date().timeIntervalSince1970 >= self.unlockedAt + 10 {
+            if isForeignUnlock(now: Date().timeIntervalSince1970, unlockedAt: self.unlockedAt) {
                 if self.ble.unlockRSSI != self.ble.UNLOCK_DISABLED {
                     self.runScript("intruded")
                 }
@@ -478,8 +473,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         let response = msg.runModal()
         
         if (response == .alertFirstButtonReturn) {
-            let val = txt.intValue
-            ble.thresholdRSSI = Int(val)
+            guard let val = parseThreshold(txt.stringValue) else { return }
+            ble.thresholdRSSI = val
             prefs.set(val, forKey: "thresholdRSSI")
         }
     }
