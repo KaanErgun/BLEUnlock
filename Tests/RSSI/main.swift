@@ -9,10 +9,14 @@ private func check(_ condition: @autoclosure () -> Bool, _ message: String) {
     checks += 1
 }
 
-for raw in [Int.min, -127, -100, -80, -60, -1, 0, 1, 127, Int.max] {
-    let expected = raw > 0 ? 0 : raw
-    check(acceptedRSSI(raw: raw, error: nil) == expected, "RSSI extraction changed value \(raw)")
-    check(acceptedRSSI(raw: raw, error: SampleError.unavailable) == expected, "RSSI extraction changed error behavior for \(raw)")
+for raw in [Int.min, -128, -127, -101, -100, -80, -60, -1] {
+    check(acceptedRSSI(raw: raw, error: nil) == raw, "Valid negative RSSI changed: \(raw)")
+    check(acceptedRSSI(raw: raw, error: SampleError.unavailable) == nil, "Failed RSSI accepted: \(raw)")
+}
+
+for raw in [0, 1, 126, 127, 128, Int.max] {
+    check(acceptedRSSI(raw: raw, error: nil) == nil, "Unavailable/nonnegative RSSI accepted: \(raw)")
+    check(acceptedRSSI(raw: raw, error: SampleError.unavailable) == nil, "Failed nonnegative RSSI accepted: \(raw)")
 }
 
 print("PASS RSSI: \(checks) checks")

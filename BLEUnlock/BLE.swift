@@ -299,6 +299,30 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         RunLoop.main.add(connectionTimer!, forMode: .common)
     }
 
+    func startActiveRSSIPolling(_ peripheral: CBPeripheral) {
+        guard activeModeTimer == nil, !passiveMode else { return }
+        bleLogger.info("mode_changed reason=active")
+        if !scanMode {
+            centralMgr.stopScan()
+        }
+        // Allow the first read to retry without treating rejected samples as fresh.
+        let startedAt = Date().timeIntervalSince1970
+        activeModeTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true, block: { _ in
+            if Date().timeIntervalSince1970 > max(self.lastReadAt, startedAt) + 10 {
+                bleLogger.info("mode_changed reason=read_timeout")
+                self.centralMgr.cancelPeripheralConnection(peripheral)
+                self.activeModeTimer?.invalidate()
+                self.activeModeTimer = nil
+                self.scanForPeripherals()
+            } else if peripheral.state == .connected {
+                peripheral.readRSSI()
+            } else {
+                self.connectMonitoredPeripheral()
+            }
+        })
+        RunLoop.main.add(activeModeTimer!, forMode: .common)
+    }
+
     //MARK:- CBCentralManagerDelegate start
 
     func centralManager(_ central: CBCentralManager,
@@ -306,7 +330,10 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                         advertisementData: [String : Any],
                         rssi RSSI: NSNumber)
     {
-        guard let rssi = acceptedRSSI(raw: RSSI.intValue, error: nil) else { return }
+        guard let rssi = acceptedRSSI(raw: RSSI.intValue, error: nil) else {
+            bleLogger.debug("rssi_rejected source=discovery reason=nonnegative")
+            return
+        }
         if let uuid = monitoredUUID {
             if peripheral.identifier.description == uuid.description {
                 if monitoredPeripheral == nil {
@@ -363,6 +390,7 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             bleLogger.info("connection_established")
             connectionTimer?.invalidate()
             connectionTimer = nil
+            startActiveRSSIPolling(peripheral)
             peripheral.readRSSI()
         }
     }
@@ -373,31 +401,19 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
         guard peripheral == monitoredPeripheral else { return }
-        guard let rssi = acceptedRSSI(raw: RSSI.intValue, error: error) else { return }
+        guard let rssi = acceptedRSSI(raw: RSSI.intValue, error: error) else {
+            if error != nil {
+                bleLogger.debug("rssi_rejected source=read reason=error")
+            } else {
+                bleLogger.debug("rssi_rejected source=read reason=nonnegative")
+            }
+            return
+        }
         bleLogger.debug("rssi_read rssi=\(rssi)")
         updateMonitoredPeripheral(rssi)
         lastReadAt = Date().timeIntervalSince1970
 
-        if activeModeTimer == nil && !passiveMode {
-            bleLogger.info("mode_changed reason=active")
-            if !scanMode {
-                centralMgr.stopScan()
-            }
-            activeModeTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true, block: { _ in
-                if Date().timeIntervalSince1970 > self.lastReadAt + 10 {
-                    bleLogger.info("mode_changed reason=read_timeout")
-                    self.centralMgr.cancelPeripheralConnection(peripheral)
-                    self.activeModeTimer?.invalidate()
-                    self.activeModeTimer = nil
-                    self.scanForPeripherals()
-                } else if peripheral.state == .connected {
-                    peripheral.readRSSI()
-                } else {
-                    self.connectMonitoredPeripheral()
-                }
-            })
-            RunLoop.main.add(activeModeTimer!, forMode: .common)
-        }
+        startActiveRSSIPolling(peripheral)
     }
 
     func peripheral(_ peripheral: CBPeripheral,
@@ -440,7 +456,7 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                         device.model = s
                         delegate?.updateDevice(device: device)
                     }
-                    if device.model != nil && device.model != nil && device.peripheral != monitoredPeripheral {
+                    if device.manufacture != nil && device.model != nil && device.peripheral != monitoredPeripheral {
                         centralMgr.cancelPeripheralConnection(peripheral)
                     }
                 }

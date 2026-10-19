@@ -18,7 +18,12 @@ mkdir -p build/check/tests build/check/ModuleCache
 for test_file in "${test_files[@]}"; do
     suite="$(basename "$(dirname "$test_file")")"
     binary="build/check/tests/$suite"
-    xcrun swiftc -module-cache-path build/check/ModuleCache "${sources[@]}" "$test_file" -o "$binary"
+    suite_sources=("${sources[@]}")
+    if [ "$suite" = AppRuntime ] || [ "$suite" = BLESampling ]; then
+        python3 Tests/AppRuntime/extract.py "$suite"
+        suite_sources+=("build/check/tests/${suite}Methods.swift")
+    fi
+    xcrun swiftc -module-cache-path build/check/ModuleCache "${suite_sources[@]}" "$test_file" -o "$binary"
     "$binary"
 done
 echo "test suites: ${#test_files[@]} passed"
