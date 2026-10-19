@@ -244,3 +244,54 @@ Kaynak değişmediğinden derleme/headless testler tekrarlanmadı. Ayarların et
 henüz gerçek parola gönderimi veya başarılı kilit açma kanıtı değildir; yeni ayarla
 fiziksel uzaklaşma/yaklaşma çevrimi beklenir. Faz 2'de kayıtlı CGEvent yarışları ve
 gecikmiş callback sınırlamaları bu tercih düzeltmesiyle çözülmüş sayılmaz.
+
+## 2026-10-19 23:34–23:43 — imza değişiminden sonra otomatik açma izninin onarımı
+
+Kurulu kod `3b274a4`, inceleme başlangıcı repo HEAD `5be7704`. Kullanıcı makinenin
+uyandığını fakat parmak iziyle kendisinin açmak zorunda kaldığını bildirdi.
+
+### Kök neden ve onarım
+
+- 23:34 ve 23:35'teki iki gerçek çevrimde `display_wake` → `unlock_attempt` →
+  `password_typed` → `unlock_still_locked` izlendi. Sonradan gelen `unlock_ok`
+  kullanıcı Touch ID müdahalesiydi. Gönderme çağrısına ulaşılması teslim kanıtı değil.
+- 23:34:36.704'te macOS TCC, BLEUnlock PostEvent isteğini eski geliştirici Team ID'si
+  `42LGPQYC7M` ile doğrulamaya çalıştı; `SecStaticCodeCheckValidity()` sonucu
+  `-67050`, `PostEvent → Accessibility` sonucu `Auth:Denied (Service Policy)` oldu.
+  Kurulu paket Team ID'si `NG4TFJYB52`. Ayarlar anahtarının açık görünmesi, yeni
+  imzanın yetkili olduğunu göstermiyordu. Tuş kodu veya zamanlama değişikliği yapılmadı.
+- Kullanıcı izin yenilemesini açıkça onayladı ve macOS doğrulamasını Touch ID ile
+  tamamladı. Sistem Ayarları → Device Control and Data Access içindeki yalnız
+  BLEUnlock kaydı kaldırıldı, tam `/Applications/BLEUnlock.app` yeniden eklendi.
+  Yeni satırın açık olduğu AX arayüzünden doğrulandı; TCC veritabanı düzenlenmedi.
+- PID 29772 kimliği doğrulanarak normal sonlandırıldı. Aynı paket 23:41:45'te
+  PID 31676 ile başlatıldı. `codesign --verify --deep --strict` çıkış 0;
+  Team ID `NG4TFJYB52`, binary SHA-256
+  `6b7f9b0ae87a75e8d864b76c4d984d73a34925e3292e0c98b3279ac55b20543f` değişmedi.
+  Bluetooth servisi aynı PID 604 olarak çalıştı; parola okunmadı/değiştirilmedi.
+
+### Ölçülmüş sonuç
+
+- 23:41:45.476: yeni imzaya `status: 0`, PostEvent için `Auth:Allowed (System Set)`.
+- 23:42:47.383: gerçek yaklaşma algısı `rssi=-55`; `.480`: `display_wake` ve
+  `unlock_attempt`; `.991`: WindowServer isteğinde de yeni imza kabulü ve
+  `Auth:Allowed`; `.992`: `password_typed`.
+- 23:42:48.408: `unlock_ok source=notification` — gönderme çağrısından 416 ms sonra.
+  Bir saniyelik kontrolde `unlock_still_locked` gelmedi. Kullanıcı aynı denemede
+  Touch ID kullanmadan açılma için “denedim sıkıntısız çalışıyor” dedi.
+- İzleme sürerken ikinci çevrim: 23:43:23.385 `presence=false` ve `lock_requested`,
+  `.478` `lock_verified`, 23:43:28.595 `display_sleep`; 23:43:41.382 `presence=true`,
+  `.453` `display_wake`, `.960` `password_typed`; 23:43:42.278 `unlock_ok`.
+  İkinci açılmada parola gönderme çağrısından bildirime 318 ms ölçüldü.
+- Kanıt: `build/evidence/local-install/unlock-permission-renewed.log` ve
+  `build/evidence/local-install/unlock-after-permission-repair.log`; filtreli yerel
+  tanılama dosyalarıdır, parola/cihaz kimliği içermez.
+
+Uygulama kodu değişmediği için build ve headless testler yeniden çalıştırılmadı.
+İlk TCC reddini dar zaman aralığında yeniden dışa aktarma denemesi sıfır kayıt verdi;
+iki satır bekleyen assertion çıktı 1 ile durdu ve kanıt dosyası yazmadı. Teşhis daha
+önce başarıyla okunan olay kaydına, onarım kanıtı canlı log akışına dayanır.
+Bilgisayar aracının uygulama AX çağrısı `timeoutReached`, ekran görüntüsü çağrısı
+`SCStreamErrorDomain -3811` verdi; ekran görüntüsü elde edilmedi. İzin arayüzünün
+AX durumu, çalışan paket/imza, TCC sonucu ve gerçek açma bildirimi ayrı doğrulandı.
+Tam donanım/oturum matrisi ve Faz 2 yarış koşulu düzeltmeleri bu onarıma dahil değildir.

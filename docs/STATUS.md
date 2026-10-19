@@ -21,7 +21,7 @@ Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
 - Kilit açma kapalıyken Erişilebilirlik istemi ve sentetik Fn olayları kaldırıldı;
   açıkken resmi event-post izin API'leri kullanılır (`3b274a4`).
 
-## Yerel kurulum — otomatik kilitleme ve açma ayarları etkin
+## Yerel kurulum — otomatik açma gerçek çevrimde doğrulandı
 
 - Kullanıcı onayıyla Release uygulaması `/Applications/BLEUnlock.app` konumuna kuruldu.
   Intel ve Apple Silicon ikili dosyası, Kaan ERGUN Developer ID imzası ve hardened
@@ -42,18 +42,28 @@ Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
 - Önceki uygulama ve ayarlar özel kullanıcı dizininde yedeklendi. Hash doğrulaması
   ve geçici dizine uygulama geri yükleme kontrolü geçti; yollar/komutlar dev-log'da.
 - Yaklaşma sorunu incelemesinde Bluetooth servisi yeniden başlamamıştı; canlı RSSI
-  okumaları sürüyordu. Mevcut sinyal yeni eşiği karşılıyor; yeni ayarla tam
-  uzaklaşma/yaklaşma çevrimi henüz gözlenmedi.
-- Sistem Ayarları'nda BLEUnlock için kontrol izni açık görüldü. Yeniden başlatılan
-  uygulama Bluetooth bağlantısını kurdu; başarılı parola gönderimi/kilit açma
-  çevrimi henüz canlı kanıtla doğrulanmadı.
+  okumaları sürüyordu. 23:34 ve 23:35'teki iki gerçek çevrimde uzaklaşınca kilitleme,
+  yaklaşınca ekranı uyandırma çalıştı; otomatik parola girişi kilidi açamadı.
+- Sistem Ayarları'nda kontrol izni açık görünmesine rağmen TCC, eski geliştiricinin
+  `42LGPQYC7M` imza şartını yeni pakete uygulayıp PostEvent erişimini reddetti
+  (`-67050`, `Auth:Denied`). `password_typed` yalnız gönderme çağrısını gösterir;
+  teslim veya başarılı kimlik doğrulama kanıtı değildir.
+- Kullanıcının işlem onayı ve Touch ID doğrulamasıyla yalnız BLEUnlock izin kaydı
+  kaldırılıp `/Applications/BLEUnlock.app` yeniden eklendi; yeni satır açık görüldü.
+  Aynı paket 23:41:45'te PID 31676 ile yeniden başladı; kod, imza ve binary hash'i
+  değişmedi. Başlangıçta ve gerçek tuş gönderiminde TCC yeni imzayı kabul etti
+  (`status: 0`, `Auth:Allowed`). 23:42:47.992'deki parola gönderme çağrısından
+  416 ms sonra `unlock_ok` geldi; kullanıcı Touch ID müdahalesi olmadan sorunsuz
+  açıldığını doğruladı. 23:43'te ikinci çevrimde kilitleme, uyandırma ve açma
+  kesintisiz kayda geçti; parola gönderme çağrısından açılmaya 318 ms ölçüldü.
 
 ## Açık doğrulama ve kararlar
 
 - Menü görsel doğrulaması bilgisayar aracı `timeoutReached` / `cgWindowNotFound`
   hataları nedeniyle tamamlanamadı. Tam uzaklaşma/yaklaşma matrisi, yeniden oturum
-  açıldığında login item çalışması ve yeniden etkinleştirilmiş otomatik açmanın tam
-  uzaklaşma/yaklaşma çevrimi doğrulanmadı. Sistem Ayarları izin satırı ayrıca görüldü.
+  açıldığında login item çalışması doğrulanmadı. İzin onarımı sonrası iki otomatik
+  açma ve bir tam kilitleme/uyandırma/açma çevrimi kaydedildi; bu, tam donanım
+  matrisi veya tüm macOS kilit ekranı durumlarının kabul testi değildir.
 - Blok/Return öncesi kontrol, kontrol ile sistem geneli CGEvent teslimi arasındaki yarışı
   ortadan kaldırmaz. Tek uçuşta açma, Keychain/modal yolunun ayrılması, konsol/SecureInput
   kapıları ve macOS kilit ekranı davranışı Faz 2'de açık kalır.
@@ -67,8 +77,5 @@ Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
 
 ## Sonraki net adım
 
-1. Yeniden etkinleştirilen otomatik açmanın fiziksel uzaklaşma/yaklaşma çevrimini
-   doğrula — yaklaşık 2–3 dakika, bu Mac ve kayıtlı cihaz; fiziksel hareket kullanıcıyı
-   gerektirir, ek ayar kararı yoktur.
-2. Faz 2 güvenli açma kapsamını kararlaştır — yaklaşık 5–10 dakika, bu sohbet ve
-   yerel repo. Mevcut davranış geri getirildi; bu yeni faz ayrıca onaylanır.
+1. Faz 2 güvenli açma kapsamını kararlaştır — yaklaşık 5–10 dakika, bu sohbet ve
+   yerel repo. İzin onarımı bu yeni fazın uygulandığı anlamına gelmez; ayrıca onaylanır.

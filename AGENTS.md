@@ -25,6 +25,8 @@ MIT fork'u. Kişisel çalışma, remote sahibi `github.com/KaanErgun/BLEUnlock`.
   yeniden denetlenir; kontrol ve teslim atomik olmadığından bu, sızıntıyı tamamen çözmez.
 - İmza/bundle id değişikliği Keychain, TCC, UserDefaults ve login item göçünü etkiler.
   Unsigned derleme izinlerin veya imzalı kurulumun çalıştığını kanıtlamaz.
+  TCC anahtarı açıkken eski imza şartı PostEvent'i reddedebilir; etkin erişim sistem
+  kaydı ve gerçek açma çevrimiyle doğrulanır, yalnız anahtar görüntüsüne güvenilmez.
 - `.regular`/`.accessory` uyku/uyanma geçişi ölçülmüş BLE tarama karşılaştırması
   yapılmadan kaldırılmaz.
 - `MediaRemote.h` özel framework arayüzüdür; platform davranışı ayrıca doğrulanır.
