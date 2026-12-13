@@ -11,7 +11,7 @@ sonuç sayılmaz. Uygulamada kod, SDK ve güncel test kanıtı esas alınır.
 ## Menüden sonraki PR’lar için plan
 
 13 Aralık 2026’da çoklu cihaz talebiyle #11 ve #123 için önceki erteleme kararı kaldırıldı.
-Konum talebi bir güvenli bölgeyi ve ayrıca onaylanabilen konumla kilit açma seçeneğini kapsar.
+Güvenli bölgede konumla kilit açma ve ekranı açık tutma birbirinden bağımsızdır.
 Uygulama sırası ve kapsam kararları [To-Do.md](../To-Do.md) içinde izlenir.
 Her PR, güncel üst proje tabanına uygulanabilir bir değişiklik olarak hazırlanır.
 Bir önceki PR henüz birleşmediyse ilgili değişiklikler ayrı dalda tutulur ve bağımlılık açıklanır.
@@ -61,25 +61,31 @@ Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
    Bölgeyi silmek veya bölge içinde kilitlemeyi açmak dönemsel ölçümleri durdurur.
    Gerçek pil tüketimi ve konum doğruluğu saha denemesi gerektirir.
 3. **Varsayılan davranış.** Doğrulanmış bölge otomatik kilitlemeyi ve ona bağlı bildirim,
-   medya ve betik işlemlerini erteler. Ek seçenek kapalıyken kilit açmak için cihaz kuralı geçerlidir.
+   medya ve betik işlemlerini erteler. Konumla açma kapalıysa kilidi açmak için cihaz kuralı geçerlidir.
    Bölge terk edilirse, istisna kapatılırsa veya konum eskirse ertelenmiş uzaklaşma
    hâlâ geçerliyse tek kez işlenir. Cihaz geri gelmişse bekleyen işlem iptal edilir.
-4. **Mac’in kilidini açık tut.** Bu seçenek yeni ve eski kayıtlarda kapalı başlar.
-   Kullanıcı risk uyarısını onaylayıp kaydettiğinde ve bölgenin içinde olduğu
-   doğrulandığında macOS’tan boşta ekran uykusunun önlenmesi istenir. İstek süresi
-   ölçümün kalan geçerliliğiyle sınırlıdır. Bölge belirsizleşirse, izin kaybolursa,
-   oturum değişirse veya Mac uyursa istek bırakılır. Genel güç ayarları değişmez.
-5. **Açma.** Bu modda elle kilitleme dahil, güncel oturumun kilitli olduğu doğrulanırsa
-   Bluetooth kuralından bağımsız açma denenir. En fazla 10 saniyelik içeride ölçümü
-   gerekir. Daha eski ölçümde kilit bildirimi sessiz bir konum yenilemesi başlatır.
+4. **Ekranı açık tut.** Varsayılan kapalıdır. Doğrulanmış bölgede ekran normal
+   süresinde kararabilir ve kapanabilir. Konum güncellemesi, kilit bildirimi veya
+   yakındaki bir Bluetooth cihazı ekranı uyandırmaz. Kullanıcı bu seçeneği açarsa
+   macOS’tan boşta ekran uykusunun önlenmesi istenir. İstek ölçümün kalan geçerliliğiyle
+   sınırlıdır. Bölge belirsizleşirse, izin kaybolursa, oturum değişirse veya Mac uyursa
+   istek bırakılır. Genel güç ayarları değişmez. Bu tercih kilit açma izni vermez.
+5. **Konumla kilidi aç.** Yeni bölge taslağında seçilidir. İlk kayıtta, sonradan
+   açıldığında ve merkez veya yarıçap değiştiğinde risk uyarısının onayı gerekir.
+   Eski kayıtlardaki izin korunur. Önceden izin verilmediyse kapalı kalır.
+   Açıkken, elle kilitleme dahil, güncel oturumun kilitli olduğu doğrulanırsa
+   Bluetooth kuralından bağımsız açma denenir. Ekranı açık tutma kapalıysa uyuyan
+   ekranın uyanması beklenir. En fazla 10 saniyelik içeride ölçümü gerekir.
+   Daha eski ölçümde kilit veya uyanış bildirimi sessiz bir konum yenilemesi başlatır.
    Genel açma kapalıysa veya yalnız uyandırma açıksa parola gönderilmez. Bir kilit için
    konuma dayalı parola denemesi tekrarlanmaz. Kayıtlı cihaza ait kurala dönüldüğünde
    daha önce uzaklaşmış bir cihazın kilitleme kararı kaybolmamalıdır.
 6. **Kabul.** Sahte konumlarla merkez, sınır, dışarı, izin reddi, bayat ölçüm ve uyanış sınanır.
    Fiziksel denemede Mac bölgedeyken cihazı uzaklaştırın. Otomatik kilit olmamalı.
    Cihazı geri getirip bölge içi kilitlemeyi açın ve tekrar uzaklaşın. Normal gecikmede
-   kilit beklenir. Yeni seçeneği açınca bölgede cihazlar uzaktayken elle kilitleme
-   sonrası açma beklenir. Dışarıda aynı denemede konumla açma beklenmez.
+   kilit beklenir. Otomatik kilitlemeyi kapatıp konumla açmayı onaylayın. Ekranı
+   açık tutma kapalıyken ekranın boşta kapanması, uyandırıldığında ve bölge
+   doğrulandığında kilidin açılması beklenir. Dışarıda konumla açma beklenmez.
 
 ### Üçüncü PR — Cihaza özel sinyal eşikleri
 

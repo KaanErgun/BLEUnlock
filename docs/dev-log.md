@@ -710,15 +710,69 @@ Kanıt dizini `build/evidence/zone-access-20261213/`.
   bu isteğin kapsamını açıklar. Kapak kapatılması, zorunlu uyku, ilk giriş veya
   FileVault açılışı için bu özellik çalışmaz. Genel güç ve kilit ayarları değiştirilmedi.
 
+## 13 Aralık 2026 — Ekran uykusunu konumla kilit açmadan ayırma
+
+Uygulama kodu `705a4df`, üst projeye katkı `14c8537`. Kanıtlar
+`build/evidence/zone-display-20261213/` altında. Konumla kilit açma yeni bölge
+taslağında seçili, ekranı açık tutma kapalı. Kayıt, merkez veya yarıçap değişikliği
+için konumla açma onayı gerekiyor. Eski kayıtlar mevcut izinlerini koruyor.
+Ekran tercihi olmayan eski kayıtta ekran uykusu serbest.
+
+### Derleme ve karar kontrolleri
+
+- `./scripts/check.sh` çıkış kodu 0. On grupta 2.173 kontrol, sekiz dilde
+  119 anahtar, dört AboutBox ve iki konum izni metni geçti. İlk derlemede Xcode
+  `error: the following command failed with exit code 0 but produced no further output`
+  yazdı. Aynı kaynaklarla tekrar çalıştırılan son kontrolde bu ileti yok.
+  `gate-first.log`, `gate-final.log`. Ayrı Release derlemesi başarılı, `release.log`.
+- `contrib/safe-zone` yalıtılmış kopyada macOS 12 hedefli x86_64 ve arm64 Debug
+  derlemesini geçti. Yedi grupta 1.097 kontrol, sekiz dilde 111 anahtar, dört
+  AboutBox ve iki konum izni metni doğrulandı. Üretimden alınan 26 uygulama
+  metoduyla 206 ek kontrol geçti. `pr-check.log`, `pr-build.log`, `pr-runtime.log`.
+  İki kaynak ağacında da izlenen Info.plist değişmedi.
+- Uyuyan ekranda yeni konum, kilit bildirimi, BLE gelişi ve bekleyen uyandırma
+  zamanlayıcısı denendi. Ekran uyandığında eski konumun yenilenmesi, ekran
+  tercihinin yetki vermemesi ve bölge dışına çıkış da kapsandı. Bu kontroller
+  gerçek parola, klavye girişi, Bluetooth ya da fiziksel konum kullanmadı.
+- Önceki ekran `../zone-access-20261213/installed-after.png`. Yalıtılmış
+  düzenleyicide `default-tr.png`, `warning-tr.png`, `reopened-en.png`,
+  `awake-en.png`, `display-only-tr.png`, `normal-lock-tr.png`, `cleared-tr.png`.
+  İlk kayıtta onay penceresi görüldü. Pencere kapanınca test aracı
+  `AXError -25205` döndürdü. Kaydedilen üç ayar ve yeniden açılan pencere
+  ayrı ayrı doğrulandı. Bölge içinde kilitlemeyi açmak her iki seçimi de temizliyor.
+
+### Kurulu sürüm ve güç ayarları
+
+- `/Applications/BLEUnlock.app` 1.12.2 (796), x86_64 ve arm64. Ana uygulama
+  ve giriş yardımcısı aynı Developer ID imza şartlarını ve yetkileri koruyor.
+  `codesign --verify --deep --strict` geçti. Önceki arşiv ve kurulan paket için
+  36’şar dosya özeti doğrulandı. Tek süreç çalışıyor. Bölge kaydı dahil 15
+  tercih anahtarı değişmedi. `sign.log`, `install.log`. Çalıştırılabilir dosya
+  SHA-256 özeti `5b40adc4e90a14a97a83a8567f22d512868c6f31c3d56ec497098bc7757358d9`.
+- Geri dönüş için uygulamayı kapatıp
+  `~/Library/Application Support/BLEUnlock/Backups/zone-display-20261213-150112/BLEUnlock-before.zip`
+  içindeki paketi yerine koy. Yedekteki `preferences.plist` özel veri içerir.
+  Önceki sürüm konumla açma etkinken ekranı da açık tutar.
+- Kurulu uygulamada **Inside** görüldü. **Auto-lock inside this zone** kapalı,
+  **Unlock by location** açık, **Keep display awake** kapalı. Görüntü
+  `installed-after.png` ve `installed-ax.log` koordinat içermiyor. Ekran uykusunu
+  engelleyen `BLEUnlock Safe Zone` isteği güncelleme öncesinde bir taneydi.
+  Sonrasında ilk ölçümde ve bir dakika boyunca 10 saniye arayla yapılan altı
+  ölçümde sıfırdı. `assertions.before`, `assertions.after`, `assertions-later.log`.
+  İki dakikadan sonra yeniden **Inside** görüldü ve istek sayısı sıfır kaldı
+  (`installed-final-ax.log`).
+  `pmset -g custom` ile pilde 60, adaptörde 90 dakikalık ekran kapanma süreleri
+  aynı kaldı. `displaysleep.before`, `displaysleep.after`.
+
 <a id="konumla-acma-denemesi"></a>
 ### Gerçek kilit denemesi
 
-Oturum kullanıcı adına kilitlenmedi. Parolanın gerçek ekrana teslimi ve fiziksel
-sınır geçişi bu doğrulamaya dahil değildir.
+Oturum kullanıcı adına kilitlenmedi. Gerçek boşta kararma ve uyanış, kilit
+ekranında açma ve fiziksel sınır geçişi bu doğrulamaya dahil değildir.
 
 1. **Hazırlık · 30 sn.** Özel bir ortamda, parolanla giriş yapabileceğinden emin ol.
    Açık belgeleri kaydet. **Durum → Güvenli bölge** altında **Bölge içinde** ve
-   **Mac’in kilidini açık tut** açık olmalı. Genel otomatik açma etkin ve
+   **Konumla kilidi aç** etkin, **Ekranı açık tut** kapalı olmalı. Genel otomatik açma etkin ve
    **Kilidi açmadan uyandır** kapalı olmalı.
 2. **Bölge içinde · 1–2 dk.** Kuraldaki tüm cihazları uzaklaştır. Durum panelinde
    cihaz kuralının sağlanmadığını gör. Mac kendiliğinden kilitlenmemeli. Mac’in
@@ -726,7 +780,14 @@ sınır geçişi bu doğrulamaya dahil değildir.
    Konuma dayalı tek açma denemesi beklenir. Konum yenileniyorsa 30 saniyeye kadar
    bekle. Açılmazsa parolanla gir. Sonucu aktarırken saati ve gözlemini belirt.
    Parola, cihaz kimliği veya konum paylaşma.
-3. **Bölge dışında · ilk uygun çıkışta 1–2 dk.** Cihazları önce yanına al.
+3. **Ekran uykusu · 1–2 dk etkin süre.** Aynı özel ortamda, Mac’in başındayken
+   ekranın kendiliğinden kapanmasını bekle. Mevcut ayarlarla pilde 60, adaptörde
+   90 dakika sürebilir. Daha hızlı bir deneme için Terminal’de `pmset displaysleepnow`
+   çalıştırabilirsin. Bu yöntem yalnızca uyanışı sınar. Ekran kapalıyken bir
+   süre bekle. İzleme dörtgenine dokun. macOS oturumu kilitlediyse ve konum
+   hâlâ doğrulanabiliyorsa BLEUnlock tek açma denemesi yapmalı. Parola kutusuna
+   yazmadan önce 30 saniye bekle. Oturum kilitlenmemişse açma yolu sınanmış olmaz.
+4. **Bölge dışında · ilk uygun çıkışta 1–2 dk.** Cihazları önce yanına al.
    Panelde konumun dışarıda olduğunu gör. Cihazları uzaklaştırıp normal gecikmeyi
    bekle. Mac kilitlenmeli ve cihaz kuralı sağlanana kadar konumla açılmamalı.
    Denemeyi güvenli bir yerde yap. Bölgeden çıkışın algılanması anlık değildir.
