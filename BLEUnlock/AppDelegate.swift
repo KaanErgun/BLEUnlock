@@ -38,7 +38,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     var deviceDict: [UUID: NSMenuItem] = [:]
     var monitorMenuItem : NSMenuItem?
     let prefs = UserDefaults.standard
-    var displaySleep = false
+    var displaySleep = true
     var systemSleep = false
     let safeZone = SafeZoneMonitor()
     var zoneWindow: NSWindow?
@@ -412,6 +412,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             session[kCGSessionUserIDKey] as? UInt32 == getuid()
     }
 
+    func hasAwakeDisplay() -> Bool {
+        var count: UInt32 = 0
+        return CGGetActiveDisplayList(0, nil, &count) == .success && count > 0
+    }
+
+    func beginMonitoring() {
+        // A process launched after screensDidSleep will not receive that notification.
+        // Subscribe first, then seed the state before BLE or location can publish.
+        displaySleep = !hasAwakeDisplay()
+        if displaySleep { lockLogger.info("display_sleep_at_launch") }
+        lockCycleActive = isCurrentConsoleSession() && isScreenLocked()
+        loadDeviceRule()
+        safeZone.resume()
+    }
+
     func shouldPreserveScreensaver() -> Bool {
         // A lock can arrive before screensDidSleep. Input during this interval resets the idle timer.
         return zoneSleepRequested || (inScreensaver && safeZone.suppressesLock && !safeZone.keepsDisplayAwake)
@@ -621,7 +636,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     func canSubmitUnlock(_ timer: Timer) -> Bool {
         guard pendingUnlock === timer, !systemSleep, !displaySleep, !sessionInactive,
               !shouldPreserveScreensaver(), !invalidRule, isCurrentConsoleSession(),
-              CGPreflightPostEventAccess() else { return false }
+              hasAwakeDisplay(), CGPreflightPostEventAccess() else { return false }
         // Never substitute one authorization source for another during Keychain access.
         if pendingUsesZone { return zoneUnlockAllowed() && isScreenLocked() }
         return !manualLock && ble.canUnlock && ble.unlockRSSI != ble.UNLOCK_DISABLED &&
@@ -646,6 +661,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         guard isScreenLocked(), CGPreflightPostEventAccess() else { return }
         lockCycleActive = true
         if inScreensaver {
+            guard hasAwakeDisplay() else { return }
             // In screensaver, make sure Login panel is displayed
             let src = CGEventSource(stateID: .hidSystemState)
             // Esc key down and up
@@ -1257,8 +1273,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         loadRadioSettings()
         ble.setPassiveMode(prefs.bool(forKey: "passiveMode"))
         safeZone.changed = { [weak self] in self?.safeZoneChanged() }
-        safeZone.resume()
-        loadDeviceRule()
         NSUserNotificationCenter.default.delegate = self
 
         let nc = NSWorkspace.shared.notificationCenter
@@ -1275,8 +1289,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         dnc.addObserver(self, selector: #selector(onScreensaverStart), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstart"), object: nil)
         dnc.addObserver(self, selector: #selector(onScreensaverStop), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstop"), object: nil)
 
-        checkStoredPassword()
-        checkAccessibility()
+        beginMonitoring()
+        if !displaySleep && !lockCycleActive {
+            checkStoredPassword()
+            checkAccessibility()
+        }
         checkUpdate()
 
         // Hide dock icon.

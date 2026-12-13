@@ -8,7 +8,7 @@ import sys
 
 root = Path(__file__).resolve().parents[2]
 app_methods = [
-    "cancelWakeAttempts", "startWakeAttempts", "requestDisplayWake", "fakeKeyStrokes",
+    "beginMonitoring", "cancelWakeAttempts", "startWakeAttempts", "requestDisplayWake", "fakeKeyStrokes",
     "cancelPendingUnlock", "canSubmitUnlock", "tryUnlockScreen", "scheduleUnlock",
     "applyDeviceRule", "presenceUncertain", "updatePresence", "onDisplayWake",
     "onDisplaySleep", "onSystemSleep", "onSystemWake", "onUnlock",

@@ -192,6 +192,9 @@ final class AppRuntime {
     var wakeTimer: Timer?
     var wakeAttempts = 0
     var displaySleep = true
+    var screenActive = true
+    func hasAwakeDisplay() -> Bool { screenActive }
+    func loadDeviceRule() { ble.eligible = true }
     var systemSleep = false
     var manualLock = false
     var userNotification: Int?
@@ -1381,6 +1384,34 @@ for creation in [1, 2, 5, 6] {
     eventCreationFailureAt = creation
     check(!typeSyntheticText(app), "event allocation failure aborts: \(creation)")
     check(postedEvents.count == (creation < 3 ? 0 : 4), "failed event pair is never partially posted")
+}
+
+// Relaunch while the screen is already asleep, with no screensDidSleep notification.
+do {
+    let app = zoneAccessApp()
+    app.screenActive = false
+    app.beginMonitoring()
+    app.safeZoneChanged()
+    app.onLock()
+    check(app.displaySleep && app.lockCycleActive && app.pendingUnlock == nil && wakeRequests == 0,
+          "cold start with sleeping display waits for the user's return")
+    checkNoSubmission(app, "no launch-time input while asleep")
+    app.screenActive = true
+    app.onDisplayWake()
+    check(app.pendingUsesZone && app.pendingUnlock != nil, "wake admits one verified zone request")
+    app.pendingUnlock?.fire()
+    check(app.passwordReads == 1 && postedEvents.count == 4, "one submission after a real wake")
+}
+do {
+    let (app, timer) = pendingApp()
+    app.screenActive = false
+    timer.fire()
+    check(app.passwordReads == 0, "no lookup while display sleep notification is in transit")
+    checkNoSubmission(app, "display state is rechecked")
+    let (zone, zoneTimer) = pendingZoneAttempt()
+    zone.duringRead = { $0.screenActive = false }
+    zoneTimer.fire()
+    checkNoSubmission(zone, "screen turned off during credential lookup")
 }
 
 // A successful request can still leave the desktop unlocked.
