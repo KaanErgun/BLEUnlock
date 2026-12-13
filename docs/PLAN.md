@@ -11,7 +11,7 @@ sonuç sayılmaz. Uygulamada kod, SDK ve güncel test kanıtı esas alınır.
 ## Menüden sonraki iki PR için plan
 
 13 Aralık 2026’da çoklu cihaz talebiyle #11 ve #123 için önceki erteleme kararı kaldırıldı.
-Güvenli bölge ayrı bir öneri olarak tutulur.
+Sonraki konum talebi, yalnızca otomatik kilitlemeyi etkileyen yerel bir güvenli bölgeyi kapsar.
 Uygulama sırası ve kapsam kararları [To-Do.md](../To-Do.md) içinde izlenir.
 Her PR, güncel üst proje tabanına uygulanabilir bir değişiklik olarak hazırlanır.
 Bir önceki PR henüz birleşmediyse ilgili değişiklikler ayrı dalda tutulur ve bağımlılık açıklanır.
@@ -42,17 +42,21 @@ Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
    Yalnız kulaklığı geri getirmek kuralı sağlamalı. Saati uzaklaştırınca diğer ikisi
    yakında kalsa bile kural bozulmalı. Açılma yalnız kullanıcının mevcut ayarları elverirse beklenir.
 
-### İkinci öneri — Güvenli bölgede otomatik kilitleme
+### İkinci PR — Güvenli bölgede otomatik kilitleme
 
 1. **Kurulum.** İlk kurulumda bölge bulunmaz. Kullanıcı “Bu konumu kullan” dediğinde
    konum izni istenir. Merkez, ölçüm doğruluğu ve yarıçap gösterilir. Bölge düzenlenebilir
-   ve silinebilir. Yeni bölgede “Bölgede otomatik kilitle” kapalı başlar. Kullanıcı açabilir.
+   ve silinebilir. Tek bölge için yarıçap 50–2.000 m aralığında, ilk değer 200 m seçildi.
+   Yarıçap, merkezin ölçülen yatay hatasından küçük olamaz.
+   Yeni bölgede “Bölgede otomatik kilitle” kapalı başlar. Kullanıcı açabilir.
    Konum bilgisi yalnız yerelde tutulur ve tanılama kayıtlarına eklenmez.
-2. **Ölçüm.** macOS 12 hedefinde Core Location ile yalnız gerekli olduğu sırada konum alınması
-   ve merkezden uzaklığın yerelde hesaplanması değerlendirilir. Sınır kararı için mesafe ile
-   yatay hata toplamı yarıçapı aşmamalıdır. Ölçüm eski, eksik veya belirsizse ya da izin
-   kalkarsa normal kilit kuralı geçerlidir. Uyanışta konum yenilenir. Örnekleme sıklığı ve
-   geçerlilik süresi pil tüketimi ve gerçek ölçüm doğruluğuyla sınanır.
+2. **Ölçüm.** Bölge içinde otomatik kilitleme duraklatılıyorsa macOS Core Location ile
+   dakikada bir tek ölçüm istenir. Sınır geçişi bir sonraki ölçümde anlaşılabilir.
+   Merkezden uzaklık yerelde hesaplanır. Mesafe ile yatay hata toplamı yarıçapı aşmamalıdır.
+   120 saniyelik, geleceğe ait, eski sıradaki, eksik veya belirsiz bir ölçüm ya da
+   izin kaybı normal kilit kuralına döndürür. Uyanışta yeni ölçüm beklenir.
+   Bölgeyi silmek veya bölge içinde kilitlemeyi açmak dönemsel ölçümleri durdurur.
+   Gerçek pil tüketimi ve konum doğruluğu saha denemesi gerektirir.
 3. **Davranış.** Doğrulanmış bölge yalnız otomatik kilitlemeyi ve ona bağlı bildirim,
    medya ve betik işlemlerini erteler. Elle kilit her durumda çalışır. Konum kilit açamaz.
    Bölge terk edilirse, istisna kapatılırsa veya konum eskirse ertelenmiş uzaklaşma

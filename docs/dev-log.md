@@ -470,3 +470,54 @@ sanal deneyin kapsamı dışındadır. Kilit kontrolü ile tuş teslimi hâlâ a
    editörde diğer satırları ve boş grupları kaldırıp kaydedin. Beklenmeyen sonuçta
    yalnızca saati, adım numarasını ve yakın/uzak durumlarını kaydedin.
    Parola, cihaz adı veya kimliği paylaşmayın.
+
+## 13 Aralık 2026 — Güvenli bölge
+
+Yerel taban `09e6b34`, uygulama kodu `97742b0`. Üst projeye katkı için
+`contrib/device-rules` dalındaki `23cb9e2` üzerine `contrib/safe-zone` dalında
+`3d0f458` hazırlandı. Aşağıdaki kanıtlar macOS 27.2 ve Xcode 27.2 ile
+`build/evidence/zone-20261213/` altında alındı.
+
+| Kontrol | Sonuç | Kanıt |
+|---|---|---|
+| `./scripts/check.sh` | Çıkış 0. İmzasız Debug derlemesi, 10 grupta 1.172 kontrol, sekiz dilde 101 anahtar, 4 AboutBox ve 2 konum izni metni doğrulandı. | `gate-final.log` |
+| Konum davranışı | SafeZone 153, SafeZoneStore 50, SafeZoneMonitor 76 kontrol. Sentetik konum ve gerçek Core Location mesafe hesabıyla sınır, doğruluk, kayıt, silme, izin değişimi, ters sırada ölçüm, uyku ve gerçek zamanlayıcıyla geçerlilik sonu sınandı. | `Tests/SafeZone*/main.swift` |
+| Uygulama davranışı | AppRuntime 304 kontrol. Bekleyen kilit, betik, bildirim ve medya etkilerinin tek kez işlenmesi, yakınlık dönüşü ve elle kilitleme sınandı. Konum tek başına uyandırma veya parola girişini tetiklemedi. | `Tests/AppRuntime/main.swift` |
+| Üst proje tabanı | Geçici kaynak kopyasında 7 grupta 640 kontrol ve imzasız Debug derlemesi geçti. Komutta `MACOSX_DEPLOYMENT_TARGET=12.0` kullanıldı. Projenin 10.13 hedefi, sürümü ve workflow dosyaları korundu. | `pr-check.log`, `pr-build.log`, `pr.md` |
+| Yalıtılmış arayüz | Üretim düzenleyicisi ve sahte konum kaynağıyla Türkçe açık ve koyu tema, 200 m başlangıcı, 250 m’ye ayarlama, kayıt, yeniden açma, anahtar değişimi, dışarı çıkma, silme, izin reddi ve ±550 m ölçüm hatasında kaydın engellenmesi denendi. | `zone-setup-tr.png`, `zone-center-tr.png`, `zone-inside-tr.png`, `zone-toggle-tr.png`, `zone-normal-tr.png`, `zone-outside-tr.png`, `zone-remove-tr.png`, `zone-denied-tr.png`, `zone-coarse-tr.png` |
+| İmzalı kurulum | arm64 ve x86_64 Release derlendi. Launcher ve ana paket aynı Developer ID ile hardened runtime ve `--timestamp=none` kullanılarak imzalandı. Yetkiler ve imza şartı eşleşti. Yedekteki 28 dosya, değişimden sonra kurulu 36 dosya SHA-256 ile karşılaştırıldı. Yeni 8 izin tablosu pakette. `codesign --verify --deep --strict` çıkış 0. | `release.log`, `signature.log`, `install.log`, `installed-signature.log` |
+| Canlı uygulama | PID 37434 kapandı. Tek süreç PID 42138, `/Applications/BLEUnlock.app`. BLE yeniden bağlandı ve 8 saniyede 3 örnek geldi. Güvenli bölge ekranı açıldı, merkez seçilmemişken Kaydet devre dışıydı. İptal sonrasında 15 tercih eşleşti. | `live-connect.log`, `live-signal.log`, `live-editor.log`, `installed-editor.png`, özel dizinde `panel-before.png` ve `panel-after.png` |
+
+Yedek ve kişisel ekran görüntüleri `~/Library/Application Support/BLEUnlock/Backups/zone-20261213-133650/`
+altında. Gerekirse uygulamayı kapatıp bu dizindeki `BLEUnlock-before.zip` arşivinden
+çıkan imzalı paketi `/Applications/BLEUnlock.app` yerine koyun. Önceki sürüm bölgeyi
+okumaz. `preferences.plist` yalnızca geri dönüş için saklandı. Yeni çalıştırılabilir
+dosyanın SHA-256 özeti `8c41620fc4ad73af1f3da2f91bc6d920b827fae9524968503eda0b4784e14ffb`.
+Sürüm numarası 1.12.2 (796) olarak kaldı. Yerel master gönderilmedi.
+
+<a id="bolge-denemesi"></a>
+### Gerçek konumla deneme
+
+Konum izni kullanıcıya bırakıldı. Kurulum sırasında gerçek konum alınmadı, bölge
+kaydedilmedi ve ekran kilitlenmedi. Gerçek izin akışı, sınır geçişi, sistem uykusu,
+pil tüketimi ve eski macOS sürümlerinde çalışma bu ölçümlerin dışındadır.
+
+1. **Bölgeyi oluştur · 1–2 dk.** Güvenli saydığın yerde menü çubuğundaki kilide tıkla.
+   **Status → Safe zone → Use current location** yolunu izle. Türkçe arayüzde
+   **Durum → Güvenli bölge → Bu konumu kullan**. macOS izin isterse izin ver.
+   Yarıçapı ölçüm hatasından büyük ve güvenli saydığın alanı aşmayacak şekilde seç.
+   Doğruluk yeterli değilse tekrar ölç. **Bölgede otomatik kilitle** kapalı kalsın.
+   Kaydet. Panelde otomatik kilitlemenin duraklatıldığını görmeden denemeye geçme.
+2. **Bölge içinde · 1 dk.** Açık belgelerini kaydet ve parolayla elle giriş yapabildiğinden
+   emin ol. Mac uyanıkken cihazını uzaklaştır. Birden çok cihaz varsa yakınlık kuralını
+   bozacak cihazları uzaklaştır. Panelde cihazlar uzakta görünse de BLEUnlock kilitlememeli.
+   Bu ayar macOS’un kendi ekran zaman aşımını etkilemez.
+3. **İçeride kilitleme açık · 1–2 dk.** Önce cihazları geri getir. Bölgede otomatik
+   kilitlemeyi açıp kaydet. Tekrar uzaklaştırdığında normal gecikmeyle kilitlenmeli.
+   Cihazlar hâlâ uzaktayken ayarı açmak veya bölgeyi kaldırmak hemen kilitleyebilir.
+   Denemeden sonra istediğin ayara dön. **Şimdi kilitle** iki ayarda da çalışmalı.
+4. **Bölge dışında · ilk uygun çıkışta 1–2 dk.** Bölge içi kilitleme kapalıyken Mac’i
+   bölge dışına götür. Ölçümün yenilenmesini ve panelin dışarıda olduğunu göstermesini bekle.
+   Cihazlar uzaktayken normal kilitleme çalışmalı. Bölgeye giriş tek başına kilidi açmamalı.
+   Konum hizmeti kapatılırsa veya son ölçüm 120 saniyeye ulaşırsa normal kurallar geçerlidir.
+   Sonuçları paylaşman gerekirse adım ve durum bilgisi yeterli. Koordinat paylaşma.

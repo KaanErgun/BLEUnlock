@@ -1,6 +1,6 @@
 # BLEUnlock — Yapılanlar ve yapılacaklar
 
-13 Aralık 2026 günü `2e61978` üzerinde doğrulandı. Tek güncel iş listesi bu dosyadır.
+13 Aralık 2026 günü `97742b0` üzerinde doğrulandı. Tek güncel iş listesi bu dosyadır.
 [Keşif planı](docs/PLAN.md) önerileri ve varsayımları içerir; kutucukları güncel durum
 göstergesi değildir. Tarihli test ve cihaz kanıtları [dev-log](docs/dev-log.md) içindedir.
 
@@ -11,10 +11,11 @@ değerlendirilecektir.
 ## Bu Mac'te kullanılan sürüm
 
 13 Aralık 2026 günü `/Applications/BLEUnlock.app` yerinde güncellendi. Çalışan
-**1.12.2 (796)** paketinin kodu `2e61978`, imzası Kaan ERGUN Developer ID
+**1.12.2 (796)** paketinin kodu `97742b0`, imzası Kaan ERGUN Developer ID
 (`NG4TFJYB52`). Menü çubuğunda sol tık paneli, sağ tık klasik menüyü açar.
 Durum sekmesindeki **Kuralı düzenle…** ile birden fazla cihaz eklenebilir. Eski tek
-cihaz seçimi korunuyor. Sürüm numarası değişmedi. İmza, paket özeti ve geri dönüş bilgileri [dev-log](docs/dev-log.md)
+cihaz seçimi korunuyor. **Durum → Güvenli bölge** ile bir merkez kaydedilebilir.
+Kurulum sırasında konum istenmedi. Sürüm numarası değişmedi. İmza, paket özeti ve geri dönüş bilgileri [dev-log](docs/dev-log.md)
 içinde. Yerel `master` gönderilmedi.
 
 ## Tamamlanan ve kısmen tamamlanan işler
@@ -31,6 +32,8 @@ içinde. Yerel `master` gönderilmedi.
 | Menü için üst projeye katkı | Kısmen | [PR #199](https://github.com/ts1/BLEUnlock/pull/199) özgün `2eeb35d` tabanında yalnızca `8d551bf` değişikliğini içeriyor. | Birleştirme üst proje sahibinin kararını bekliyor. |
 | Çoklu cihaz | Tamamlandı | VE ve VEYA grupları iç içe kurulabiliyor. Her cihazın ölçümü ve süresi bağımsız. Tek cihaz, bozuk kayıt, iptal, eşik değişimi ve uyku yolları sınandı. | Fiziksel çoklu cihaz çevrimi aşağıdaki listede. |
 | Çoklu cihaz için üst projeye katkı | Kısmen | [PR #200](https://github.com/ts1/BLEUnlock/pull/200) menü PR’ı #199 üzerindeki [tek ek değişikliği](https://github.com/KaanErgun/BLEUnlock/commit/23cb9e2df0c8205a03703475395c0cd0750da1a3) içeriyor. | İki PR da üst projenin incelemesini bekliyor. |
+| Güvenli bölge | Tamamlandı | Doğrulanmış bölge içinde otomatik kilit varsayılan kapalı. Belirsizlikte olağan kural geçerli. Merkez ve yarıçap yerel olarak saklanıyor. | Kullanıcı bir bölge seçene kadar özellik etkinleşmez. |
+| Güvenli bölge için üst projeye katkı | Kısmen | `contrib/safe-zone` dalı #200 üzerindeki `3d0f458` değişikliğini içeriyor. | Dalı gönderip PR açmak için kullanıcı onayı bekleniyor. |
 | RSSI ve izin düzeltmeleri | Kısmen | RSSI/polling ve izin istemi için yerel `contrib/rssi-wake-safety` dalı mevcut. | Eski `/private/tmp/BLEUnlock-upstream-pr` klasörü artık yok; worktree kaydı prunable. Dal korunuyor; çalışma kopyası yeniden oluşturulmalı, kapsam farkı ve test/review tamamlanmalı. Push ve PR henüz yapılmadı. |
 
 ## Kalan işler
@@ -50,12 +53,12 @@ içinde. Yerel `master` gönderilmedi.
 ## Menüden sonraki işler
 
 [Uygulama planı ve kabul senaryoları](docs/PLAN.md#menuden-sonra) ilk keşiften sonra
-alınan kararları açıklar. 13 Aralık’ta menünün ardından çoklu cihaz kapsamı da onaylandı.
+alınan kararları açıklar. 13 Aralık’ta menünün ardından önce çoklu cihaz, sonra güvenli bölge kapsamı onaylandı.
 
 | İş | Durum | Gereken karar |
 |---|---|---|
 | Gerçek cihazlarla yakınlık denemesi | Bekliyor | Kendi cihazlarını seç ve oturumun kilitlenebileceği bir zamanı belirle. [Uygulama adımları](docs/dev-log.md#gercek-cihaz-denemesi) |
-| Güvenli bölge | Bekliyor | Konum izni, yarıçap ve doğrulama koşulları için ayrı aşama onayı gerekir. Bu sürüm konum istemez. |
+| Gerçek konumla deneme | Bekliyor | Konuma erişim izni ve bölge merkezi kullanıcıya ait. [Gerçek konum testi](docs/dev-log.md#bolge-denemesi) |
 
 ## Kararlar
 
@@ -82,4 +85,4 @@ alınan kararları açıklar. 13 Aralık’ta menünün ardından çoklu cihaz k
 | Sıra | İş | Tahmini süre / yer | Gereken karar |
 |---|---|---|---|
 | 1 | Saat, telefon ve kulaklıkla iç içe kuralı kur ve kilitleme döngüsünü dene. | 5–10 dk / bu Mac ve seçilen cihazlar | Kendi cihazlarını ve uygun zamanı seç. |
-| 2 | Güvenli bölgenin kapsamını değerlendir. | 5–10 dk / sohbet ve yerel proje | Konum aşamasının onayı gerekir. |
+| 2 | Güvenli bölgeyi kaydet ve içeride iki kilitleme ayarını dene. | 3–5 dk / bu Mac | Konum izni, merkez ve yarıçapı belirle. Dışarıdaki kontrolü ilk uygun yolculukta yap. |
