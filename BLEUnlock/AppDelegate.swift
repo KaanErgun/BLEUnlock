@@ -11,6 +11,17 @@ func t(_ key: String) -> String {
     return NSLocalizedString(key, comment: "")
 }
 
+// IORequestIdle may leave the display on even when the request succeeds.
+// Use the system's one-shot display command without changing any power profile.
+private func requestZoneDisplaySleep() {
+    let task = Process()
+    task.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+    task.arguments = ["displaysleepnow"]
+    task.standardOutput = FileHandle.nullDevice
+    task.standardError = FileHandle.nullDevice
+    try? task.run()
+}
+
 @NSApplicationMain
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation, NSUserNotificationCenterDelegate, BLEDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -370,6 +381,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             self.zoneIdleTimer = nil
             if self.zoneSleepRequested {
                 // No sleep notification arrived. Do not block subsequent unlocks indefinitely.
+                lockLogger.error("zone_display_sleep_unconfirmed")
                 self.zoneSleepRequested = false
                 self.updateZoneIdleTimer()
                 return
@@ -392,7 +404,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 self.zoneSleepRequested = true
                 self.scheduleZoneIdleCheck(after: 5)
                 lockLogger.info("zone_display_sleep_requested")
-                sleepDisplay()
+                requestZoneDisplaySleep()
             }
         }
         zoneIdleTimer = timer

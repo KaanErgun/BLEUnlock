@@ -17,7 +17,7 @@ var displaySleepAllowed = true
 var sleepRequests = 0
 func zoneInputIdleSeconds() -> Double { idleSeconds }
 func zoneDisplaySleepAllowed() -> Bool { displaySleepAllowed }
-func sleepDisplay() { sleepRequests += 1 }
+func requestZoneDisplaySleep() { sleepRequests += 1 }
 var zoneDisplayCalls: [Double] = []
 @discardableResult
 func setZoneDisplayAwake(_ seconds: Double) -> Bool {
