@@ -7,6 +7,59 @@ aşağıdaki kutucuklar keşif anındaki önerileri gösterir. Tarihli komut/ç�
 "ölçüldü" ifadeleri devralınan keşif notlarıdır, bu çalışma tarafından bağımsız doğrulanmış
 sonuç sayılmaz. Uygulamada kod, SDK ve güncel test kanıtı esas alınır.
 
+<a id="menuden-sonra"></a>
+## Menüden sonraki iki PR için taslak
+
+Bu öneriler eski keşifteki #11 ve #123 kapsam kararını yeniden değerlendirmek içindir.
+Uygulama sırası ve kapsam kararları [To-Do.md](../To-Do.md) içinde izlenir.
+Her PR, güncel üst proje tabanına uygulanabilir bir değişiklik olarak hazırlanır.
+Bir önceki PR henüz birleşmediyse ilgili değişiklikler ayrı dalda tutulur ve bağımlılık açıklanır.
+Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
+
+### Birinci öneri — Birden çok cihazla yakınlık kuralı
+
+1. **Düzenleme.** Durum sekmesinden erişilen kural düzenleyicisinde cihaz veya grup eklenir.
+   Her grupta “Tümü (VE)” ya da “En az biri (VEYA)” seçilir. Özet, örneğin
+   “Saat VE (Telefon VEYA Kulaklık)” gösterir. Boş grup ve yinelenen cihaz kaydedilemez.
+   İptal, çalışan kuralı değiştirmez. Kaydedilmiş bir kural yoksa mevcut cihaz tek başına kullanılır.
+   Geçersiz kayıtlar kullanıcıya bildirilir ve otomatik açmaya izin verilmez.
+2. **İzleme.** Tek Bluetooth yöneticisi kullanılır. Bağlantı, son geçerli ölçüm, ortalama,
+   uzaklaşma gecikmesi ve sinyal kaybı her cihaz için ayrı tutulur. Bir bağlantı kurulunca
+   hâlâ aranan cihazlara ait tarama devam eder. Kuraldan çıkarılmış bir cihazın gecikmiş
+   yanıtı kararı değiştiremez. Uyku sonrası yeni ölçüm olmadan eski yakınlık kabul edilmez.
+3. **Karar.** VE için bir uzak cihaz grubu uzak yapar, tümü yakınsa grup yakındır.
+   VEYA için bir yakın cihaz yeterlidir, grubun uzak olması için tümünün uzak olması gerekir.
+   Kalan sonuçlar belirsizdir. Belirsizlik açma yetkisi vermez. Sinyal zaman aşımı her
+   cihazı bağımsız olarak uzak duruma geçirir. Yalnız birleşik durumun değişimi işlem başlatır.
+   Gecikmeli açma uygulanmadan hemen önce güncel kural ve elle kilitleme durumu yeniden denetlenir.
+4. **Kabul.** İki cihazın dört olasılığı ile iç içe üç cihazın sekiz olasılığı otomatik sınanır.
+   Ayrıca eksik ölçüm, zaman aşımı, kuralın iptali, cihaz değişimi ve uyku test edilir.
+   Fiziksel denemede saati yakın tutup telefonu uzaklaştırın. Kulaklık hâlâ yakındaysa
+   örnek kural sağlanmalı. Kulaklığı da uzaklaştırınca gecikmeden sonra bir kez kilitlenmeli.
+   Yalnız kulaklığı geri getirmek kuralı sağlamalı. Saati uzaklaştırınca diğer ikisi
+   yakında kalsa bile kural bozulmalı. Açılma yalnız kullanıcının mevcut ayarları elverirse beklenir.
+
+### İkinci öneri — Güvenli bölgede otomatik kilitleme
+
+1. **Kurulum.** İlk kurulumda bölge bulunmaz. Kullanıcı “Bu konumu kullan” dediğinde
+   konum izni istenir. Merkez, ölçüm doğruluğu ve yarıçap gösterilir. Bölge düzenlenebilir
+   ve silinebilir. Yeni bölgede “Bölgede otomatik kilitle” kapalı başlar. Kullanıcı açabilir.
+   Konum bilgisi yalnız yerelde tutulur ve tanılama kayıtlarına eklenmez.
+2. **Ölçüm.** macOS 12 hedefinde Core Location ile yalnız gerekli olduğu sırada konum alınması
+   ve merkezden uzaklığın yerelde hesaplanması değerlendirilir. Sınır kararı için mesafe ile
+   yatay hata toplamı yarıçapı aşmamalıdır. Ölçüm eski, eksik veya belirsizse ya da izin
+   kalkarsa normal kilit kuralı geçerlidir. Uyanışta konum yenilenir. Örnekleme sıklığı ve
+   geçerlilik süresi pil tüketimi ve gerçek ölçüm doğruluğuyla sınanır.
+3. **Davranış.** Doğrulanmış bölge yalnız otomatik kilitlemeyi ve ona bağlı bildirim,
+   medya ve betik işlemlerini erteler. Elle kilit her durumda çalışır. Konum kilit açamaz.
+   Bölge terk edilirse, istisna kapatılırsa veya konum eskirse ertelenmiş uzaklaşma
+   hâlâ geçerliyse tek kez işlenir. Cihaz geri gelmişse bekleyen işlem iptal edilir.
+4. **Kabul.** Sahte konumlarla merkez, sınır, dışarı, izin reddi, bayat ölçüm ve uyanış sınanır.
+   Fiziksel denemede Mac bölgedeyken cihazı uzaklaştırın. Otomatik kilit olmamalı.
+   Cihazı geri getirip bölge içi kilitlemeyi açın ve tekrar uzaklaşın. Normal gecikmede
+   kilit beklenir. Son olarak Mac bölge dışındayken aynı denemeyi yapın. Her iki konumda
+   elle kilit çalışmalı ve konuma girilmesi tek başına kilidi açmamalı.
+
 ## 1. Özet
 
 **Durum.** Upstream (ts1/BLEUnlock) son push 2024-07-12; 77 açık issue, 20 açık PR, maintainer "aktif geliştirme yok" diyor (#159). Proje Xcode 27 ile derlenmiyordu (deployment target 10.13; 27.0 SDK'nın alt sınırı 12.0), hosted CI içeriyordu, release betiği ve team kimliği ts1'e bağlı. Faz 0: derleme, CI silme ve bağlantılar kapatıldı (yerel ağaç derleniyor: `scripts/check.sh` exit 0, ~12 s; CI silindi; AboutBox/checkUpdate bağlantıları fork'a çevrildi). Release betiği (`release:10-11`, takeshi.sone@gmail.com / 42LGPQYC7M) ve pbxproj team kimliği hâlâ ts1'e ait (Z22) → F6/F7.

@@ -372,3 +372,41 @@ Kanıtlar: `build/evidence/trigger-2026-10-29/incident.log`, `power.log`, `live.
 Uygulama kodu/ayar/izin/güç politikası değiştirilmedi. Gerçek yeni kilit/açma çevrimi
 yapılmadı. Yalnız belgeler değiştiği için build ve test tekrarlanmadı;
 `git diff --check` çıkış 0.
+
+## 13 Aralık 2026 — Menü paneli ve yerel değişim
+
+Yerel uygulama kodu `32a4c0f` (önceki yerel taban `ae7a65a`). Orijinal proje tabanı
+`2eeb35d`, katkı dalı `contrib/menu-panel`, kodu `8d551bf`. Xcode 27.2 ve macOS 27.2
+kullanıldı. Aşağıdaki yerel kanıtlar `build/evidence/menu-20261213/` dizinindedir.
+
+| Kontrol | Ölçüm | Kanıt |
+|---|---|---|
+| `./scripts/check.sh` | Çıkış 0. İmzasız Debug derlendi. AppRuntime 108, BLESampling 28, Menu 36, RSSI 28, Unlock 200 olmak üzere 400 kontrol geçti. 8 dilde 55 anahtar ve 4 AboutBox başlığı doğrulandı. | `check-installed-source.log` |
+| Orijinal proje | Ayrı, geçici kaynak kopyasında imzasız Debug derlendi. Xcode 27 için komutta `MACOSX_DEPLOYMENT_TARGET=12.0` kullanıldı. Saf menü testinde 36 kontrol geçti. Orijinal 10.13 hedefi, sürüm ve workflow dosyaları değiştirilmedi. | `pr-build.log`, `pr-tests.log` |
+| Önce ve referans | Kurulu eski menü ile bu Mac’teki Vorssaint paneli görüntülendi. | `before.png`, `vorssaint.png` |
+| Yalıtılmış arayüz | Gerçek panel kaynakları sentetik cihaz ve etkisiz sistem işlemleriyle çalıştırıldı. Türkçe sekmeler, eşik sınırı, 5 saniyeden 15 saniyeye gecikme seçimi, yalnız uyandırma, uzun cihaz adı, Almanca açık tema ve kapalı eşikler incelendi. | `panel-tr.png`, `behavior-tr.png`, `settings-tr.png`, `rssi.png`, `behavior-second.png`, `wakeoff.png`, `long-tr.png`, `empty-light.png` |
+| Konum ve kapanma | İlk denemede panelin üst kenarı −73 pt idi. İçerik boyutu açılmadan önce hesaplanınca üst kenar 29 pt oldu. Aynı simgeye yeniden basma, Esc ve başka uygulamaya geçme ile kapanma sınandı. | `clip.png`, `panel-tr.png`, `classic-tr.png` |
+| İmzalı yerel derleme | `build/menu-install/Build/Products/Release/BLEUnlock.app` için arm64 ve x86_64 derlendi. Launcher ardından ana paket Developer ID ile, hardened runtime ve `--timestamp=none` kullanılarak imzalandı. | `release.log`, `signature.log` |
+| Yerinde kurulum | `codesign --verify --deep --strict` çıkış 0. Önceki designated requirement ve yetkiler aynı. Kurulu 28 dosyanın SHA-256 özeti derleme ile eşleşti. Cihaz dahil 13 tercih korundu. PID 958 kapatıldı. PID 30668 yalnızca `/Applications/BLEUnlock.app` üzerinden çalıştı. | `installed-signature.log`, özel dizindeki `before.json` ve `after.json` |
+| Canlı arayüz | Kurulu panelde üç sekme açıldı. Kayıtlı eşikler −80 ve −60 dBm, gecikme 2 saniye ve kayıp süresi 30 saniye göründü. Sağ tıkla klasik menü açıldı. 8 saniyede 4 BLE okuması alındı. Farklı gözlem aralığında erişilebilirlik ağacındaki panel değerleri −66, −66 ve −65 dBm oldu. | `installed-behavior.png`, `installed-settings.png`, `live-signal.log`, `panel-rssi.log` ve özel dizindeki `installed-status.png` |
+| Katkı | Kullanıcı onayıyla yalnızca katkı dalı fork’a gönderildi. Fork Actions gönderimden önce ve sonra kapalıydı. [PR #199](https://github.com/ts1/BLEUnlock/pull/199) 16 dosya, tek commit ve hedef `ts1:master` ile doğrulandı. | `pr-url.txt`, `pr.md` |
+
+Özel yedek dizini `~/Library/Application Support/BLEUnlock/Backups/menu-20261213-125304/`.
+Önceki paket `BLEUnlock-before.zip` içinden geçici bir dizine açıldı. İmza doğrulandı ve
+28 dosyanın tamamı eski kurulumla eşleşti. `preferences.plist` cihaz tercihi içerdiği
+için yalnız bu dizindedir. Geri dönüş gerekirse uygulama kapatılır, arşivden çıkan paket
+doğrulanır, çalışan paketin yerine konur ve aynı konumdan başlatılır. Tercihler otomatik
+olarak geri alınmaz. Yeni ana çalıştırılabilir dosyanın SHA-256 özeti
+`0b22edc7e5d3cb56c58c9d807853bf2e42714c542f6091808426600e997a2a6e`.
+
+**Gerçek kullanım testi** bu turda yapılmadı. Açık çalışmayı kesmemek için ekran kilidi
+tetiklenmedi. Eski macOS sürümleri, tam sistem uykusu, yeniden oturum açma, gerçek parola
+girişi ve TCC yetkisinin uçtan uca geçerliliği bu ölçümün dışındadır. Notarization,
+sürüm yayını veya yerel master gönderimi yapılmadı.
+
+İsteğe bağlı deneme için açık belgeleri kaydedin ve parolayla elle oturum açabildiğinizden
+emin olun. Cihaz yakındayken paneldeki sinyalin değiştiğini gözleyin. Mac uyanıkken
+cihazı uzaklaştırın. Sinyal eşik altında kaldığında ayarlanan gecikme, tamamen kaybolduğunda
+sinyal kaybı süresi sonunda kilit beklenir. Cihazı geri getirin. Kilit açma etkin ve yalnız
+uyandırma kapalıysa yeterli sinyalde açılma beklenir. Sorun olursa elle oturum açıp yalnız
+saati ve hangi adımın başarısız olduğunu kaydedin. Parola veya cihaz kimliği paylaşmayın.
