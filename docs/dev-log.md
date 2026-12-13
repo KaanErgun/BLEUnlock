@@ -606,3 +606,43 @@ eşikler değiştirilmedi, ekran kilitlenmedi ve parola girişi sınanmadı.
    ulaşıldığında ve otomatik açma etkinse Mac açılmalı. Yalnızca uyandırma
    seçiliyse ekran uyanır, kilit kalır. Çok erken kilitleniyorsa ilgili cihazın
    kilit değerini biraz düşür. Uzaktan açılıyorsa açma değerini biraz yükselt.
+
+## 13 Aralık 2026 — Güvenli bölge izin penceresi ve bekleme süresi
+
+Yerel kod `5ba0250`, katkı dalı `c49870a`. Kanıtlar `build/evidence/zone-fix-20261213/`
+dizininde. Önceki imzalı uygulamada **Locating…** etkin kalıyor, **Save** açılamıyordu
+(`before-locating.png` ve `before-ax.log`). 14.03’te `locationd`, Hardened Runtime
+açıkken konum yetkisi eksik olduğu için izin penceresini göndermediğini bildirdi
+(`diagnosis.log`). İzin durumu belirsiz kaldı. Önceki sentetik konum kaynağı ve
+imzasız derleme bu sorunu yakalayamazdı.
+
+Ana uygulamaya `com.apple.security.personal-information.location` yetkisi eklendi.
+Kaynak denetimi eski dosyayı reddetti (`entitlement-negative.log`). Yanıtsız izin ve
+ölçüm istekleri 30 saniyede kesiliyor, kaynak sıfırlanıyor ve kullanıcı yeniden
+deneyebiliyor. Önceki konum istisnayı yeniden etkinleştiremiyor. Başarısız ölçüm
+taslağın yanlışlıkla kaydedilmesini engelliyor. Kayıtlı bölge korunuyor.
+
+- `./scripts/check.sh` çıkış 0, 10 grupta 1.550 kontrol. Debug derlemesi, 8 dilde
+  110 anahtar, 4 AboutBox metni, 2 konum izin açıklaması ve kaynak denetimleri geçti
+  (`gate-final.log`). Sentetik yanıtsız kaynakla kısaltılmış zaman aşımı ve ikinci
+  denemenin başarılı olduğu iki görünüm `timeout-tr.png` ve `retry-tr.png`.
+- Üst projeye uyarlanan dalın yalıtılmış kopyasında macOS 12 hedefli imzasız Debug
+  derlemesi, 7 grupta 687 kontrol ve 8 dilde yerelleştirme denetimi geçti
+  (`pr-build.log`, `pr-check.log`).
+- İmzalı Release 1.12.2 (796), x86_64 ve arm64. Aynı Developer ID, aynı imza koşulları,
+  ana uygulamada yalnız konum yetkisi eklendi. Launcher değişmedi. Arşivden açılan
+  eski paketin 36 dosyası ve yeni kurulumun 36 dosyası kendi kaynaklarıyla eşleşti.
+  `codesign --verify --deep --strict` geçti. Yeniden başlatmada tek süreç çalıştı
+  ve 15 tercih anahtarı aynı kaldı (`release.log`, `sign.log`, `install.log`).
+  SHA-256 `2074264112305172c38db1bf98f33f5d69182fc6d5e9b55feb215fdaeb06544e`.
+  Önceki paket ve ayarlar `~/Library/Application Support/BLEUnlock/Backups/zone-fix-20261213-140817/`
+  altında. Geri dönüş için uygulamayı kapatıp `BLEUnlock-before.zip` içindeki paketi
+  yerine koymak mümkün. Önceki sürümde konum yetkisi eksiktir.
+- 14.09.11’de kullanıcı tarafından başlatılmış isteği yeni uygulamada tekrarladım.
+  macOS izin istemini gösterdi ve 14.09.14’te konum ölçümü geldi. **Save** etkinleşti
+  (`after-prompt.log`, `after-ax.log`). İzin yanıtını ve bölge kaydını kullanıcıya
+  bıraktım. Kayıt sonrasında 14.09.21 ve 14.10.21’de arka arkaya ölçümler görüldü.
+  Pencere yeniden açıldığında **Inside** doğrulandı (`periodic.log`,
+  `saved-zone-status.log`, `after-inside.png`). Konum dışındaki 14 tercih aynı kaldı.
+  Koordinatlar kanıtlara yazılmadı. Fiziksel sınır geçişi ve gerçek kilit/açma çevrimi
+  denenmedi. Bu sürümde bölge yalnızca BLEUnlock’un otomatik kilitlemesini duraklatır.

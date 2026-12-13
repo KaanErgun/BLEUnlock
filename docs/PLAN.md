@@ -46,7 +46,9 @@ Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
 ### İkinci PR — Güvenli bölgede otomatik kilitleme
 
 1. **Kurulum.** İlk kurulumda bölge bulunmaz. Kullanıcı “Bu konumu kullan” dediğinde
-   konum izni istenir. Merkez, ölçüm doğruluğu ve yarıçap gösterilir. Bölge düzenlenebilir
+   konum izni istenir. İmzalı uygulamada konum yetkisi bulunmalıdır. Yanıt gelmezse
+   istek 30 saniyede sonlandırılır ve yeniden deneme olanağı sağlanır.
+   Merkez, ölçüm doğruluğu ve yarıçap gösterilir. Bölge düzenlenebilir
    ve silinebilir. Tek bölge için yarıçap 50–2.000 m aralığında, ilk değer 200 m seçildi.
    Yarıçap, merkezin ölçülen yatay hatasından küçük olamaz.
    Yeni bölgede “Bölgede otomatik kilitle” kapalı başlar. Kullanıcı açabilir.
