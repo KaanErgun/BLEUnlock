@@ -81,6 +81,7 @@ final class CGEvent {
 }
 
 final class AppRuntime {
+    var panelChanged: (() -> Void)?
     var wakeTimer: Timer?
     var wakeAttempts = 0
     var displaySleep = true

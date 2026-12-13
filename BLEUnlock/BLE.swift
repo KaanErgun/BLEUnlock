@@ -115,6 +115,7 @@ protocol BLEDelegate {
     func removeDevice(device: Device)
     func updateRSSI(rssi: Int?, active: Bool)
     func updatePresence(presence: Bool, reason: String)
+    func bluetoothStateChanged()
     func bluetoothPowerWarn()
 }
 
@@ -203,6 +204,7 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        defer { delegate?.bluetoothStateChanged() }
         bleLogger.info("bluetooth_state state=\(central.state.rawValue)")
         switch central.state {
         case .poweredOn:

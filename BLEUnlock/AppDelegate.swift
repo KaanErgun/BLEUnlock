@@ -1,4 +1,5 @@
 import Cocoa
+import CoreBluetooth
 import Quartz
 import ServiceManagement
 import os
@@ -15,6 +16,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let ble = BLE()
     let mainMenu = NSMenu()
+    let menuPopover = NSPopover()
+    var panelChanged: (() -> Void)?
+    var statusClickDismissal: TimeInterval?
     let deviceMenu = NSMenu()
     let lockRSSIMenu = NSMenu()
     let unlockRSSIMenu = NSMenu()
@@ -97,11 +101,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         } else {
             desc = device.description
         }
-        return String(format: "%@ (%ddBm)", desc, device.rssi)
+        return String(format: "%@ (%d dBm)", desc, device.rssi)
     }
     
     func newDevice(device: Device) {
         let menuItem = deviceMenu.addItem(withTitle: menuItemTitle(device: device), action:#selector(selectDevice), keyEquivalent: "")
+        menuItem.target = self
         deviceDict[device.uuid] = menuItem
         if (device.uuid == ble.monitoredUUID) {
             menuItem.state = .on
@@ -122,19 +127,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func updateRSSI(rssi: Int?, active: Bool) {
+        defer { panelChanged?() }
         if let r = rssi {
             lastRSSI = r
-            monitorMenuItem?.title = String(format:"%ddBm", r) + (active ? " (Active)" : "")
+            monitorMenuItem?.title = "\(r) dBm · " + (active ? t("panel_active") : t("panel_passive"))
             if (!connected) {
                 connected = true
                 statusItem.button?.image = NSImage(named: "StatusBarConnected")
             }
         } else {
-            monitorMenuItem?.title = t("not_detected")
+            monitorMenuItem?.title = ble.monitoredUUID == nil ? t("device_not_set") : t("not_detected")
             if (connected) {
                 connected = false
                 statusItem.button?.image = NSImage(named: "StatusBarDisconnected")
             }
+        }
+    }
+
+    func bluetoothStateChanged() {
+        if ble.centralMgr.state != .poweredOn {
+            updateRSSI(rssi: nil, active: false)
+        } else {
+            panelChanged?()
         }
     }
 
@@ -259,6 +273,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func updatePresence(presence: Bool, reason: String) {
+        panelChanged?()
         if presence {
             if ble.unlockRSSI != ble.UNLOCK_DISABLED {
                 if let un = userNotification {
@@ -449,6 +464,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         statusItem.button?.image = NSImage(named: "StatusBarDisconnected")
         monitorMenuItem?.title = t("not_detected")
         ble.startMonitor(uuid: uuid)
+        panelChanged?()
     }
 
     func errorModal(_ msg: String, info: String? = nil) {
@@ -640,7 +656,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     func constructRSSIMenu(_ menu: NSMenu, _ action: Selector) {
         menu.addItem(withTitle: t("closer"), action: nil, keyEquivalent: "")
         for proximity in stride(from: -30, to: -100, by: -5) {
-            let item = menu.addItem(withTitle: String(format: "%ddBm", proximity), action: action, keyEquivalent: "")
+            let item = menu.addItem(withTitle: "\(proximity) dBm", action: action, keyEquivalent: "")
             item.tag = proximity
         }
         menu.addItem(withTitle: t("farther"), action: nil, keyEquivalent: "")
@@ -732,7 +748,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         mainMenu.addItem(withTitle: t("about"), action: #selector(showAboutBox), keyEquivalent: "")
         mainMenu.addItem(NSMenuItem.separator())
         mainMenu.addItem(withTitle: t("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
-        statusItem.menu = mainMenu
+        installStatusMenu()
     }
 
     func checkAccessibility() {
