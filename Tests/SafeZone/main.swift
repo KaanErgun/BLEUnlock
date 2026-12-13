@@ -66,6 +66,18 @@ for value in nonfinite {
     check(!SafeZonePolicy.fresh(timestamp: 0, now: value), "Nonfinite clock")
 }
 
+for (age, delay, allowed) in [
+    (0.0, 0.0, true), (10.0, 0.0, true), (10.001, 0.0, false), (9.5, 0.5, true),
+    (9.8, 0.5, false), (0.0, 10.0, true), (0.0, 10.01, false),
+    (-0.01, 0.5, false), (0.5, -0.01, false)
+] {
+    check(SafeZonePolicy.freshForAction(age: age, after: delay) == allowed, "Action freshness includes delivery delay")
+}
+for invalid in nonfinite {
+    check(!SafeZonePolicy.freshForAction(age: invalid), "Reject nonfinite age for center and unlock")
+    check(!SafeZonePolicy.freshForAction(age: 0, after: invalid), "Reject nonfinite unlock delay")
+}
+
 let readings: [(Double, Double, ZoneStatus)] = [
     (0, 0, .inside), (200, 0, .inside), (200.01, 0, .outside),
     (0, 200, .inside), (0, 201, .uncertain),

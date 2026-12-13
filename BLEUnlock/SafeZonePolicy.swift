@@ -50,11 +50,17 @@ enum ZoneStatus: Equatable {
 
 enum SafeZonePolicy {
     static let maxAge: Double = 120
+    static let maxActionAge: Double = 10
     static let displayIdleLimit: Double = 2 * 60
 
     static func fresh(timestamp: Double, now: Double) -> Bool {
         let age = now - timestamp
         return age.isFinite && age >= 0 && age < maxAge
+    }
+
+    // Choosing a new center and opening a session require a more recent measurement.
+    static func freshForAction(age: Double, after delay: Double = 0) -> Bool {
+        age >= 0 && delay >= 0 && age + delay <= maxActionAge
     }
 
     static func status(zone: SafeZone, distance: Double, accuracy: Double,

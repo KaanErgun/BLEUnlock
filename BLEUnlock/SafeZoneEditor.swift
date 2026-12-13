@@ -99,21 +99,19 @@ private final class ZoneEditorModel: NSObject, ObservableObject, NSWindowDelegat
     func locate() {
         errorMessage = nil
         locating = true
-        monitor.useCurrentLocation { [weak self] sample, status in
+        // Never let a failed retry commit the previous center.
+        center = nil
+        monitor.useCurrentLocation { [weak self] result in
             guard let self = self else { return }
             self.locating = false
-            guard let sample = sample else {
-                // A failed retry must not let Save commit a previous center by mistake.
-                self.center = nil
-                switch status {
-                case .denied: self.errorMessage = t("zone_denied")
-                case .timedOut: self.errorMessage = t("zone_timeout")
-                default: self.errorMessage = t("zone_unavailable")
-                }
-                return
+            switch result {
+            case .located(let sample):
+                self.center = SafeZone(latitude: sample.coordinate.latitude, longitude: sample.coordinate.longitude,
+                                       accuracy: sample.horizontalAccuracy)
+            case .denied: self.errorMessage = t("zone_denied")
+            case .timedOut: self.errorMessage = t("zone_timeout")
+            case .unavailable: self.errorMessage = t("zone_unavailable")
             }
-            self.center = SafeZone(latitude: sample.coordinate.latitude, longitude: sample.coordinate.longitude,
-                                   accuracy: sample.horizontalAccuracy)
         }
     }
 

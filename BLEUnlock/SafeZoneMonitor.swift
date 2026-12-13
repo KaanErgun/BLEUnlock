@@ -77,6 +77,10 @@ final class MacZoneSource: NSObject, ZoneSource, CLLocationManagerDelegate {
 }
 
 final class SafeZoneMonitor {
+    enum CaptureResult: Equatable {
+        case located(CLLocation), denied, timedOut, unavailable
+    }
+
     private let prefs: UserDefaults
     private let source: ZoneSource
     private let now: () -> Date
@@ -84,9 +88,9 @@ final class SafeZoneMonitor {
     private var requestTimer: Timer?
     private var refreshTimer: Timer?
     private var expiryTimer: Timer?
-    private var capture: ((CLLocation?, ZoneStatus) -> Void)?
+    private var capture: ((CaptureResult) -> Void)?
     private var suspended = true
-    private var earliestSample = Date.distantPast
+    private var sampleCutoff = Date.distantPast
     private var failure: ZoneStatus?
     private(set) var invalidRecord = false
     private(set) var zone: SafeZone?
@@ -107,10 +111,13 @@ final class SafeZoneMonitor {
         source.authorizationChanged = { [weak self] in
             guard let self = self, self.tracking || self.capture != nil else { return }
             if self.source.authorized {
+                if self.failure == .denied {
+                    // A cached fix obtained while permission was absent is not a new grant.
+                    self.sampleCutoff = max(self.sampleCutoff, self.now())
+                }
                 self.failure = nil
                 self.request(mayPrompt: false)
             } else {
-                self.earliestSample = self.now()
                 self.receive(nil)
             }
         }
@@ -139,10 +146,11 @@ final class SafeZoneMonitor {
     var keepsUnlocked: Bool { SafeZonePolicy.keepsUnlocked(zone: zone, status: status) }
     var keepsDisplayAwake: Bool { SafeZonePolicy.keepsDisplayAwake(zone: zone, status: status) }
 
-    var canUnlockHere: Bool {
+    var canUnlockHere: Bool { canUnlockHere(after: 0) }
+
+    func canUnlockHere(after delay: TimeInterval) -> Bool {
         guard keepsUnlocked, let sample = location else { return false }
-        // Opening a locked session requires newer evidence than postponing a lock.
-        return (0...10).contains(now().timeIntervalSince(sample.timestamp))
+        return SafeZonePolicy.freshForAction(age: now().timeIntervalSince(sample.timestamp), after: delay)
     }
 
     func refreshForUnlock() {
@@ -160,23 +168,23 @@ final class SafeZoneMonitor {
 
     func resume() {
         guard suspended else { return }
-        if earliestSample != .distantPast { earliestSample = now() }
+        if sampleCutoff != .distantPast { sampleCutoff = max(sampleCutoff, now()) }
         suspended = false
         configure()
     }
 
     func suspend() {
-        earliestSample = now()
+        sampleCutoff = max(sampleCutoff, now())
         suspended = true
         stop()
         let waiting = capture
         capture = nil
-        waiting?(nil, .unavailable)
+        waiting?(.unavailable)
         publish()
     }
 
-    func useCurrentLocation(_ completion: @escaping (CLLocation?, ZoneStatus) -> Void) {
-        guard !suspended else { completion(nil, .unavailable); return }
+    func useCurrentLocation(_ completion: @escaping (CaptureResult) -> Void) {
+        guard !suspended else { completion(.unavailable); return }
         capture = completion
         request(mayPrompt: true)
     }
@@ -240,43 +248,64 @@ final class SafeZoneMonitor {
         failure = nil
     }
 
+    private func accepts(_ sample: CLLocation, at instant: Date, forCapture: Bool) -> Bool {
+        guard source.authorized, CLLocationCoordinate2DIsValid(sample.coordinate),
+              sample.horizontalAccuracy.isFinite, sample.horizontalAccuracy >= 0,
+              SafeZonePolicy.fresh(timestamp: sample.timestamp.timeIntervalSince1970,
+                                   now: instant.timeIntervalSince1970),
+              !forCapture || SafeZonePolicy.freshForAction(age: instant.timeIntervalSince(sample.timestamp))
+        else { return false }
+
+        if sample.timestamp > sampleCutoff { return true }
+        // Equal timestamps are safe only for a repeat of the same live measurement.
+        guard sample.timestamp == sampleCutoff, let current = location else { return false }
+        return sample.coordinate.latitude == current.coordinate.latitude
+            && sample.coordinate.longitude == current.coordinate.longitude
+            && sample.horizontalAccuracy == current.horizontalAccuracy
+    }
+
     private func receive(_ sample: CLLocation?, timedOut: Bool = false) {
         guard !suspended, tracking || capture != nil else { return }
         requestTimer?.invalidate()
         requestTimer = nil
-        expiryTimer?.invalidate()
-        expiryTimer = nil
         let waiting = capture
         capture = nil
         let instant = now()
-        if let sample = sample, source.authorized,
-           CLLocationCoordinate2DIsValid(sample.coordinate),
-           sample.horizontalAccuracy.isFinite, sample.horizontalAccuracy >= 0,
-           sample.timestamp >= earliestSample,
-           SafeZonePolicy.fresh(timestamp: sample.timestamp.timeIntervalSince1970,
-                                now: instant.timeIntervalSince1970) {
-            // Never let an older cached fix override a more recent departure.
-            earliestSample = sample.timestamp
-            location = sample
-            failure = nil
-            let remaining = SafeZonePolicy.maxAge - instant.timeIntervalSince(sample.timestamp)
-            let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] timer in
-                guard let self = self, self.expiryTimer === timer else { return }
-                self.expiryTimer = nil
-                self.location = nil
-                self.failure = .unavailable
-                self.publish()
+        if let sample = sample, accepts(sample, at: instant, forCapture: waiting != nil) {
+            // A duplicate must never move the original expiry deadline.
+            if sample.timestamp > sampleCutoff {
+                sampleCutoff = sample.timestamp
+                location = sample
+                failure = nil
+                expiryTimer?.invalidate()
+                let remaining = SafeZonePolicy.maxAge - instant.timeIntervalSince(sample.timestamp)
+                let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] timer in
+                    guard let self = self, self.expiryTimer === timer else { return }
+                    self.expiryTimer = nil
+                    self.location = nil
+                    self.failure = .unavailable
+                    self.publish()
+                }
+                expiryTimer = timer
+                RunLoop.main.add(timer, forMode: .common)
             }
-            expiryTimer = timer
-            RunLoop.main.add(timer, forMode: .common)
-            waiting?(sample, .inside)
+            waiting?(.located(sample))
         } else {
-            // A retry must not reactivate the exception using a pre-timeout fix.
-            if timedOut || !source.authorized { earliestSample = instant }
+            // Neither a failed request nor a contradictory fix may revive cached authority.
+            sampleCutoff = max(sampleCutoff, instant)
+            expiryTimer?.invalidate()
+            expiryTimer = nil
             location = nil
-            let reason: ZoneStatus = timedOut ? .timedOut : (source.authorized ? .unavailable : .denied)
-            failure = reason
-            waiting?(nil, reason)
+            if timedOut {
+                failure = .timedOut
+                waiting?(.timedOut)
+            } else if !source.authorized {
+                failure = .denied
+                waiting?(.denied)
+            } else {
+                failure = .unavailable
+                waiting?(.unavailable)
+            }
         }
         publish()
     }

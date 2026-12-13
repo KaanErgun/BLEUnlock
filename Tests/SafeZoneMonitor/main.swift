@@ -26,6 +26,8 @@ final class TestZoneSource: ZoneSource {
     }
 }
 
+typealias Capture = SafeZoneMonitor.CaptureResult
+
 var checks = 0
 func check(_ condition: Bool, _ message: String) {
     guard condition else { fatalError(message) }
@@ -56,12 +58,12 @@ try withMonitor { monitor, source, prefs in
     check(source.requests.isEmpty && monitor.status == .unconfigured, "No automatic request without a zone")
     check(!monitor.suppressesLock && monitor.location == nil, "Fresh installation locks normally")
 
-    var completions: [ZoneStatus] = []
+    var completions: [Capture] = []
     var candidate: CLLocation?
     func capture() {
-        monitor.useCurrentLocation { location, status in
-            candidate = location
-            completions.append(status)
+        monitor.useCurrentLocation { result in
+            if case .located(let location) = result { candidate = location } else { candidate = nil }
+            completions.append(result)
         }
     }
     capture()
@@ -82,6 +84,7 @@ try withMonitor { monitor, source, prefs in
     source.received?(source.fix(accuracy: -1))
     check(completions.last == .unavailable && candidate == nil, "Invalid capture is not a usable center")
     capture()
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
     check(candidate != nil && monitor.zone == nil && !monitor.suppressesLock, "Preview does not activate a zone")
     check(try SafeZoneStore.load(from: prefs) == nil, "Preview is not persisted")
@@ -89,6 +92,7 @@ try withMonitor { monitor, source, prefs in
     check(monitor.location == nil && monitor.status == .unconfigured, "Closing the preview clears the location")
 
     capture()
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
     guard let center = candidate else { fatalError("Missing synthetic center") }
     try monitor.save(SafeZone(latitude: center.coordinate.latitude, longitude: center.coordinate.longitude,
@@ -105,16 +109,21 @@ try withMonitor(zone) { monitor, source, prefs in
     check(monitor.status == .checking && !monitor.suppressesLock, "Wait for a verified fix")
     source.received?(source.fix(accuracy: 200))
     check(monitor.status == .inside && monitor.distance == 0, "Accuracy circle touches the radius from inside")
+    source.now.addTimeInterval(1)
     source.received?(source.fix(longitude: 0.002, accuracy: 40))
     check(monitor.status == .uncertain && !monitor.suppressesLock, "Accuracy circle overlaps the boundary")
+    source.now.addTimeInterval(1)
     source.received?(source.fix(longitude: 0.002))
     check(monitor.status == .outside && !monitor.suppressesLock, "Confirmed outside")
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
-    monitor.useCurrentLocation { _, _ in fatalError("Cancelled editor received a candidate") }
+    monitor.useCurrentLocation { _ in fatalError("Cancelled editor received a candidate") }
     monitor.cancelCapture()
+    source.now.addTimeInterval(1)
     source.received?(source.fix(longitude: 0.01))
     check(monitor.zone == zone && monitor.status == .outside, "Cancelling the editor preserves active tracking")
 
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
     let count = source.requests.count
     try monitor.save(lockInside)
@@ -124,6 +133,7 @@ try withMonitor(zone) { monitor, source, prefs in
     check(source.requests.count == count && monitor.location == nil, "No tracking while locking is enabled")
     try monitor.save(zone)
     check(source.requests.count == count + 1 && source.requests.last == false, "Resume silent tracking")
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
     check(monitor.suppressesLock, "New measurement restores the exception")
 
@@ -142,16 +152,21 @@ try withMonitor(lockInside) { monitor, source, _ in
 }
 
 try withMonitor(zone) { monitor, source, _ in
-    let unusable: [CLLocation?] = [nil, source.fix(accuracy: -1), source.fix(accuracy: .nan),
-                                   source.fix(latitude: 91), source.fix(longitude: -181),
-                                   source.fix(age: -1), source.fix(age: 120)]
+    let unusable: [() -> CLLocation?] = [
+        { nil }, { source.fix(accuracy: -1) }, { source.fix(accuracy: .nan) },
+        { source.fix(latitude: 91) }, { source.fix(longitude: -181) },
+        { source.fix(age: -1) }, { source.fix(age: 120) }
+    ]
     for bad in unusable {
+        source.now.addTimeInterval(1)
         source.received?(source.fix())
         check(monitor.suppressesLock, "Valid fix before failure")
-        source.received?(bad)
+        source.now.addTimeInterval(1)
+        source.received?(bad())
         check(monitor.status == .unavailable && !monitor.suppressesLock && monitor.location == nil,
               "Unusable fix removes previous exception")
     }
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
     source.now.addTimeInterval(119.99)
     check(monitor.suppressesLock, "Fresh until the expiry instant")
@@ -169,6 +184,7 @@ try withMonitor(zone) { monitor, source, _ in
     check(source.requests == [false, false] && monitor.status == .checking, "Permission restored without a new prompt")
     source.received?(beforeRevocation)
     check(monitor.status == .unavailable && !monitor.suppressesLock, "Reject cached location from before revocation")
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
     check(monitor.suppressesLock, "Fresh location after permission restoration")
 }
@@ -191,13 +207,13 @@ try withMonitor(zone) { monitor, source, _ in
 try withMonitor(zone) { monitor, source, _ in
     let old = source.fix()
     source.received?(old)
-    var results: [ZoneStatus] = []
-    monitor.useCurrentLocation { _, status in results.append(status) }
+    var results: [Capture] = []
+    monitor.useCurrentLocation { results.append($0) }
     monitor.suspend()
     check(results == [.unavailable] && !monitor.suppressesLock, "Sleep cancels capture and suspends exception")
     source.received?(source.fix())
     let requests = source.requests
-    monitor.useCurrentLocation { _, status in results.append(status) }
+    monitor.useCurrentLocation { results.append($0) }
     check(source.requests == requests && results == [.unavailable, .unavailable], "No requests during sleep")
     check(monitor.location == nil, "No location retained during sleep")
 
@@ -208,6 +224,7 @@ try withMonitor(zone) { monitor, source, _ in
     check(monitor.location == nil && !monitor.suppressesLock, "A recent pre-sleep fix is invalid on wake")
     source.received?(source.fix(age: 1))
     check(!monitor.suppressesLock, "A fix from the sleep interval is invalid")
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
     check(monitor.suppressesLock, "Post-wake measurement restores the exception")
 }
@@ -239,6 +256,21 @@ try withMonitor(zone) { monitor, source, _ in
     check(changes > count && editorChanges > editorCount, "Expiry reaches lock and editor observers")
 }
 
+try withMonitor(zone) { monitor, source, _ in
+    // Use a fixed synthetic clock and redeliver a cached fix faster than its remaining lifetime.
+    let repeated = source.fix(age: 119.9)
+    source.received?(repeated)
+    let deadline = Date().addingTimeInterval(1)
+    while monitor.location != nil && Date() < deadline {
+        source.received?(repeated)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+    check(monitor.status == .unavailable && !monitor.suppressesLock,
+          "Duplicates never extend the original expiry timer")
+    source.received?(repeated)
+    check(monitor.location == nil, "A duplicate cannot revive an expired fix")
+}
+
 // Let real request timers run while keeping the age of every synthetic fix constant.
 let shortTimeout: TimeInterval = 0.02
 func passRequestDeadline() {
@@ -248,12 +280,12 @@ func passRequestDeadline() {
 for authorized in [false, true] {
     try withMonitor(requestTimeout: shortTimeout) { monitor, source, prefs in
         source.authorized = authorized
-        var results: [ZoneStatus] = []
+        var results: [Capture] = []
         var candidate: CLLocation?
         func capture() {
-            monitor.useCurrentLocation { sample, status in
-                candidate = sample
-                results.append(status)
+            monitor.useCurrentLocation { result in
+                if case .located(let sample) = result { candidate = sample } else { candidate = nil }
+                results.append(result)
             }
         }
         let previousStops = source.stops
@@ -271,8 +303,10 @@ for authorized in [false, true] {
 
         capture()
         check(source.requests == [true, true], "The next user request can start")
-        source.received?(source.fix())
-        check(results == [.timedOut, .inside] && candidate != nil, "A fresh request succeeds after timeout")
+        source.now.addTimeInterval(1)
+        let fresh = source.fix()
+        source.received?(fresh)
+        check(results == [.timedOut, .located(fresh)] && candidate != nil, "A fresh request succeeds after timeout")
         passRequestDeadline()
         check(results.count == 2 && source.stops == timeoutStops && monitor.location != nil,
               "Successful completion invalidates its timer")
@@ -280,14 +314,14 @@ for authorized in [false, true] {
 }
 
 try withMonitor(requestTimeout: shortTimeout) { monitor, source, _ in
-    var results: [ZoneStatus] = []
+    var results: [Capture] = []
     source.authorized = false
-    monitor.useCurrentLocation { _, status in results.append(status) }
+    monitor.useCurrentLocation { results.append($0) }
     source.authorize(false)
     passRequestDeadline()
     check(results == [.denied] && source.requests == [true], "Explicit denial cannot turn into a timeout")
 
-    monitor.useCurrentLocation { _, status in results.append(status) }
+    monitor.useCurrentLocation { results.append($0) }
     monitor.cancelCapture()
     let stops = source.stops
     source.authorize(true)
@@ -297,12 +331,14 @@ try withMonitor(requestTimeout: shortTimeout) { monitor, source, _ in
     check(monitor.location == nil && !monitor.suppressesLock, "Cancelled draft receives no location")
 
     source.authorized = false
-    monitor.useCurrentLocation { _, status in results.append(status) }
+    monitor.useCurrentLocation { results.append($0) }
     source.authorize(true)
     check(source.requests.suffix(2) == [true, false], "Granting access resumes the request without a second prompt")
-    source.received?(source.fix())
+    source.now.addTimeInterval(1)
+    let fresh = source.fix()
+    source.received?(fresh)
     passRequestDeadline()
-    check(results == [.denied, .inside], "Permission and fix complete a single user request")
+    check(results == [.denied, .located(fresh)], "Permission and fix complete a single user request")
 }
 
 try withMonitor(zone, requestTimeout: shortTimeout) { monitor, source, _ in
@@ -318,33 +354,35 @@ try withMonitor(zone, requestTimeout: shortTimeout) { monitor, source, _ in
     check(updates > 0 && !monitor.suppressesLock, "A silent timeout publishes the lock decision")
     check(source.requests == [false], "Do not prompt or loop after a silent timeout")
 
-    var results: [ZoneStatus] = []
-    monitor.useCurrentLocation { _, status in results.append(status) }
+    var results: [Capture] = []
+    monitor.useCurrentLocation { results.append($0) }
     check(source.requests.last == true, "Explicit retry is allowed while tracking")
+    source.now.addTimeInterval(1)
     let earlierFix = source.fix()
     source.received?(earlierFix)
-    check(results == [.inside] && monitor.suppressesLock, "Tracking recovers after a successful retry")
-    monitor.useCurrentLocation { _, status in results.append(status) }
+    check(results == [.located(earlierFix)] && monitor.suppressesLock, "Tracking recovers after a successful retry")
+    monitor.useCurrentLocation { results.append($0) }
     source.now.addTimeInterval(15)
     passRequestDeadline()
-    check(results == [.inside, .timedOut], "Tracking does not leave the editor waiting indefinitely")
+    check(results == [.located(earlierFix), .timedOut], "Tracking does not leave the editor waiting indefinitely")
     check(monitor.location == nil && !monitor.suppressesLock, "Timeout revokes even a recently confirmed exception")
     check(monitor.zone == zone, "A timed-out edit does not remove the saved zone")
 
     // A new manager can return the previous center from cache, even within the two-minute age limit.
-    monitor.useCurrentLocation { _, status in results.append(status) }
+    monitor.useCurrentLocation { results.append($0) }
     source.received?(earlierFix)
     check(results.last == .unavailable && monitor.location == nil && !monitor.suppressesLock,
           "A pre-timeout location cannot reinstate the lock exception on retry")
     source.now.addTimeInterval(1)
-    monitor.useCurrentLocation { _, status in results.append(status) }
-    source.received?(source.fix())
-    check(results.last == .inside && monitor.suppressesLock, "Only fresh evidence restores the exception")
+    monitor.useCurrentLocation { results.append($0) }
+    let newFix = source.fix()
+    source.received?(newFix)
+    check(results.last == .located(newFix) && monitor.suppressesLock, "Only fresh evidence restores the exception")
 }
 
 try withMonitor(zone, requestTimeout: shortTimeout) { monitor, source, _ in
-    var results: [ZoneStatus] = []
-    monitor.useCurrentLocation { _, status in results.append(status) }
+    var results: [Capture] = []
+    monitor.useCurrentLocation { results.append($0) }
     monitor.suspend()
     let stops = source.stops
     source.received?(source.fix())
@@ -353,6 +391,7 @@ try withMonitor(zone, requestTimeout: shortTimeout) { monitor, source, _ in
     check(monitor.location == nil && !monitor.suppressesLock, "Ignore late callbacks during sleep")
     monitor.resume()
     check(source.requests.last == false, "Resume requests a silent fix")
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
     passRequestDeadline()
     check(monitor.suppressesLock && monitor.status == .inside, "Successful silent refresh cancels the deadline")
@@ -451,19 +490,24 @@ try withMonitor(combined) { monitor, source, _ in
 }
 
 try withMonitor(combined) { monitor, source, _ in
-    let invalid: [CLLocation?] = [nil, source.fix(accuracy: -1), source.fix(accuracy: .nan),
-                                  source.fix(latitude: 91), source.fix(age: -1), source.fix(age: 120),
-                                  source.fix(longitude: 0.002, accuracy: 40), source.fix(longitude: 0.01)]
+    let invalid: [() -> CLLocation?] = [
+        { nil }, { source.fix(accuracy: -1) }, { source.fix(accuracy: .nan) },
+        { source.fix(latitude: 91) }, { source.fix(age: -1) }, { source.fix(age: 120) },
+        { source.fix(longitude: 0.002, accuracy: 40) }, { source.fix(longitude: 0.01) }
+    ]
     for fix in invalid {
+        source.now.addTimeInterval(1)
         source.received?(source.fix())
         check(monitor.canUnlockHere, "Fresh evidence before invalidation")
-        source.received?(fix)
+        source.now.addTimeInterval(1)
+        source.received?(fix())
         checkNoAccess(monitor, "Outside, uncertain, expired, or malformed evidence revokes access")
     }
     let requests = source.requests
     monitor.refreshForUnlock()
     monitor.refreshForUnlock()
     check(source.requests == requests + [false], "Even outside the zone, one silent fix can confirm reentry")
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
     check(monitor.canUnlockHere, "A new fix confirms reentry")
     let old = source.fix()
@@ -477,6 +521,7 @@ try withMonitor(combined) { monitor, source, _ in
     source.authorize(true)
     source.received?(old)
     checkNoAccess(monitor, "Reject pre-revocation evidence")
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
     check(monitor.canUnlockHere, "Authorization and a new fix restore access")
 
@@ -491,6 +536,7 @@ try withMonitor(combined) { monitor, source, _ in
     checkNoAccess(monitor, "Wake must not reuse a previous measurement")
     source.received?(beforeSleep)
     checkNoAccess(monitor, "Even a two-second-old sample from before sleep is invalid")
+    source.now.addTimeInterval(1)
     source.received?(source.fix())
     check(monitor.canUnlockHere, "A post-wake sample restores access")
     try monitor.save(zone)
@@ -499,16 +545,99 @@ try withMonitor(combined) { monitor, source, _ in
 
 try withMonitor(combined, requestTimeout: shortTimeout) { monitor, source, _ in
     source.received?(source.fix())
-    var results: [ZoneStatus] = []
-    monitor.useCurrentLocation { _, status in results.append(status) }
+    var results: [Capture] = []
+    monitor.useCurrentLocation { results.append($0) }
     monitor.refreshForUnlock()
     check(source.requests == [false, true], "An unlock refresh must not preempt editor capture")
-    source.received?(source.fix())
-    check(results == [.inside] && monitor.canUnlockHere, "Editor capture completes once")
+    let fresh = source.fix()
+    source.received?(fresh)
+    check(results == [.located(fresh)] && monitor.canUnlockHere, "Editor capture completes once")
     monitor.refreshForUnlock()
     passRequestDeadline()
     check(monitor.status == .timedOut, "An unanswered unlock refresh also has a deadline")
     checkNoAccess(monitor, "Timeout revokes the earlier fix even if its age is within bounds")
+}
+
+try withMonitor(combined) { monitor, source, _ in
+    let cached = source.fix()
+    source.received?(cached)
+    source.now.addTimeInterval(2)
+    monitor.refreshForUnlock()
+    source.received?(nil)
+    checkNoAccess(monitor, "Every request failure revokes prior authorization")
+    check(!monitor.suppressesLock, "Failure restores normal locking immediately")
+    monitor.refreshForUnlock()
+    source.received?(cached)
+    checkNoAccess(monitor, "A fresh-looking pre-error cache cannot unlock")
+    source.now.addTimeInterval(1)
+    source.received?(source.fix())
+    check(monitor.canUnlockHere, "Only a post-error measurement can restore access")
+}
+
+for outsideFirst in [true, false] {
+    try withMonitor(combined) { monitor, source, _ in
+        let center = source.fix()
+        let outside = source.fix(longitude: 0.01)
+        source.received?(outsideFirst ? outside : center)
+        source.received?(outsideFirst ? center : outside)
+        checkNoAccess(monitor, "Equal timestamps with inconsistent locations revoke access in either order")
+        check(monitor.status == .unavailable && !monitor.suppressesLock, "Do not choose between conflicting fixes")
+        source.received?(center)
+        checkNoAccess(monitor, "Replaying either side of a conflict cannot resolve it")
+        source.now.addTimeInterval(1)
+        source.received?(source.fix())
+        check(monitor.canUnlockHere, "A newer fix resolves the conflict")
+        source.received?(source.fix(accuracy: 300))
+        checkNoAccess(monitor, "Conflicting accuracy at one timestamp cannot authorize access")
+    }
+}
+
+try withMonitor(combined) { monitor, source, _ in
+    source.received?(source.fix())
+    source.now.addTimeInterval(1)
+    source.authorize(false)
+    source.now.addTimeInterval(1)
+    let unauthorized = source.fix()
+    source.now.addTimeInterval(1)
+    source.authorize(true)
+    source.received?(unauthorized)
+    checkNoAccess(monitor, "A cached fix from the revoked interval is not new evidence")
+    source.now.addTimeInterval(1)
+    source.received?(source.fix())
+    check(monitor.canUnlockHere(after: 0.5), "Fresh authorized evidence covers the submission delay")
+}
+
+try withMonitor(combined) { monitor, source, _ in
+    let sample = source.fix()
+    source.received?(sample)
+    source.now.addTimeInterval(9.5)
+    check(monitor.canUnlockHere(after: 0.5), "A submission at exactly ten seconds is valid")
+    source.now.addTimeInterval(0.3)
+    source.received?(sample)
+    check(monitor.canUnlockHere && !monitor.canUnlockHere(after: 0.5),
+          "Repeating a 9.8-second sample cannot make it valid after the delay")
+    monitor.refreshForUnlock()
+    monitor.refreshForUnlock()
+    check(source.requests == [false, false], "Coalesce refreshes while waiting for a newer fix")
+    source.received?(source.fix())
+    check(monitor.canUnlockHere(after: 0.5), "A genuinely new fix covers the delay")
+}
+
+try withMonitor(combined) { monitor, source, prefs in
+    var results: [Capture] = []
+    for age in [119.9, 10.01] {
+        monitor.useCurrentLocation { results.append($0) }
+        source.received?(source.fix(age: age))
+        check(results.last == .unavailable && monitor.location == nil, "Decline a stale center candidate")
+        checkNoAccess(monitor, "A stale center candidate must not activate an exception")
+        source.now.addTimeInterval(20)
+    }
+    monitor.useCurrentLocation { results.append($0) }
+    let outside = source.fix(longitude: 0.01, age: 10)
+    source.received?(outside)
+    check(results.last == .located(outside) && monitor.status == .outside,
+          "A fresh candidate outside the saved zone is a capture, not an inside confirmation")
+    check(try SafeZoneStore.load(from: prefs) == combined, "Capturing a new center never overwrites the saved zone")
 }
 
 print("SafeZoneMonitor: \(checks) checks passed (synthetic location source)")
