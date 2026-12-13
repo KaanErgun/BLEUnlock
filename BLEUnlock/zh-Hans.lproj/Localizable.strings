@@ -102,3 +102,12 @@
 "zone_warning" = "如果设备已经离开，恢复正常锁定规则后，这台 Mac 可能会立即锁定。";
 "zone_invalid" = "无法读取已保存的区域。请重新设置。";
 "zone_distance" = "距中心的距离";
+
+"threshold_custom" = "自定义阈值";
+"threshold_defaults" = "默认阈值";
+"threshold_lock" = "锁定";
+"threshold_unlock" = "解锁";
+"threshold_reset" = "恢复默认值";
+"threshold_help" = "调整任一数值后，两个阈值都会单独为这台设备保存。";
+"threshold_disabled" = "在通用设置中关闭的操作，即使设置了自定义阈值也会保持关闭。";
+"threshold_global" = "通用设置";

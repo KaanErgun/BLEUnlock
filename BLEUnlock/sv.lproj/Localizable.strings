@@ -102,3 +102,12 @@
 "zone_warning" = "Om enheterna redan är borta kan de vanliga låsreglerna låsa datorn direkt.";
 "zone_invalid" = "Det gick inte att läsa den sparade zonen. Ställ in den igen.";
 "zone_distance" = "Avstånd från mittpunkten";
+
+"threshold_custom" = "Egna tröskelvärden";
+"threshold_defaults" = "Standardvärden";
+"threshold_lock" = "Lås";
+"threshold_unlock" = "Lås upp";
+"threshold_reset" = "Använd standardvärden";
+"threshold_help" = "När du ändrar ett värde sparas båda tröskelvärdena för den här enheten.";
+"threshold_disabled" = "Åtgärder som stängts av i de allmänna inställningarna förblir avstängda även med egna tröskelvärden.";
+"threshold_global" = "Allmänna inställningar";

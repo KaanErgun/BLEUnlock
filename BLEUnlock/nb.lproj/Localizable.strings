@@ -102,3 +102,12 @@
 "zone_warning" = "Hvis enhetene dine allerede er borte, kan de vanlige låsereglene låse Macen med en gang.";
 "zone_invalid" = "Kunne ikke lese den lagrede sonen. Konfigurer den på nytt.";
 "zone_distance" = "Avstand fra sentrum";
+
+"threshold_custom" = "Egne terskler";
+"threshold_defaults" = "Standardterskler";
+"threshold_lock" = "Lås";
+"threshold_unlock" = "Lås opp";
+"threshold_reset" = "Bruk standardverdier";
+"threshold_help" = "Når du endrer én verdi, lagres begge tersklene for denne enheten.";
+"threshold_disabled" = "Handlinger som er slått av i de generelle innstillingene, forblir avslått med egne terskler.";
+"threshold_global" = "Generelle innstillinger";

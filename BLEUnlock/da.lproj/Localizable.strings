@@ -102,3 +102,12 @@
 "zone_warning" = "Hvis dine enheder allerede er væk, kan de normale låseregler låse din Mac med det samme.";
 "zone_invalid" = "Den gemte zone kunne ikke læses. Indstil den igen.";
 "zone_distance" = "Afstand fra centrum";
+
+"threshold_custom" = "Egne grænser";
+"threshold_defaults" = "Standardgrænser";
+"threshold_lock" = "Lås";
+"threshold_unlock" = "Lås op";
+"threshold_reset" = "Brug standarder";
+"threshold_help" = "Når du ændrer én værdi, gemmes begge grænser for denne enhed.";
+"threshold_disabled" = "Handlinger, der er slået fra i de generelle indstillinger, forbliver slået fra med egne grænser.";
+"threshold_global" = "Generelle indstillinger";

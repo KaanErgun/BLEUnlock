@@ -19,7 +19,7 @@ for test_file in "${test_files[@]}"; do
     suite="$(basename "$(dirname "$test_file")")"
     binary="build/check/tests/$suite"
     suite_sources=("${sources[@]}")
-    if [ "$suite" = DeviceRuleStore ]; then
+    if [ "$suite" = DeviceRuleStore ] || [ "$suite" = AppRuntime ]; then
         suite_sources+=("BLEUnlock/DeviceRuleStore.swift")
     fi
     if [ "$suite" = SafeZoneStore ] || [ "$suite" = SafeZoneMonitor ]; then

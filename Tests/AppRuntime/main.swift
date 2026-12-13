@@ -43,10 +43,14 @@ final class TestBLE {
     var unlockRSSI = -40
     var lockRSSI = -70
     var rule: DeviceRule?
+    var thresholds: [String: DeviceThresholds] = [:]
+    var starts = 0
     var suspensions = 0
     var resumes = 0
-    func startMonitoring(_ rule: DeviceRule?) {
+    func startMonitoring(_ rule: DeviceRule?, thresholds: [String: DeviceThresholds] = [:]) {
         self.rule = rule
+        self.thresholds = thresholds
+        starts += 1
         state = .unknown
     }
     func suspendMonitoring() { suspensions += 1; state = .unknown }
@@ -58,12 +62,6 @@ final class TestSafeZone {
     var resumes = 0
     func suspend() { suspensions += 1; suppressesLock = false }
     func resume() { resumes += 1 }
-}
-enum DeviceRuleStore {
-    struct Configuration {
-        let rule: DeviceRule
-        let names: [String: String]
-    }
 }
 final class NSMenu { var items: [NSMenuItem] = [] }
 final class NSMenuItem {
@@ -333,6 +331,41 @@ for (label, cancel) in unlockCancellations {
     timer.fire()
     check(app.passwordReads == 0, "cancel before read: \(label)")
     checkNoSubmission(app, label)
+}
+
+// A calibration can change without replacing the selected devices or the rule tree.
+do {
+    let (app, attempt) = pendingApp()
+    let id = replacement.rule.identifiers[0]
+    app.ble.rule = replacement.rule
+    app.lastRSSI = -42
+    let values = [id: DeviceThresholds(lock: -83, unlock: -65)]
+    let updated = DeviceRuleStore.Configuration(rule: replacement.rule, names: [:], thresholds: values)
+    app.applyDeviceRule(updated)
+    check(app.ble.thresholds == values && app.ble.starts == 1, "forward thresholds for an unchanged rule")
+    check(app.lastRSSI == nil && !attempt.isValid, "invalidate old evidence and pending submission")
+    attempt.fire()
+    checkNoSubmission(app, "threshold change before submission")
+    app.lastRSSI = -68
+    app.applyDeviceRule(.init(rule: replacement.rule, names: [id: "Watch"], thresholds: values))
+    check(app.ble.starts == 1 && app.lastRSSI == -68, "renaming preserves calibration and samples")
+    app.applyDeviceRule(replacement)
+    check(app.ble.starts == 2 && app.ble.thresholds.isEmpty, "restore the global defaults")
+    app.applyDeviceRule(updated)
+    app.applyDeviceRule(nil)
+    check(app.ble.rule == nil && app.ble.thresholds.isEmpty, "removing a rule drops its overrides")
+}
+do {
+    let (app, attempt) = pendingApp()
+    app.ble.rule = replacement.rule
+    app.duringRead = { app in
+        let id = replacement.rule.identifiers[0]
+        app.applyDeviceRule(.init(rule: replacement.rule, names: [:],
+                                  thresholds: [id: DeviceThresholds(lock: -77, unlock: -45)]))
+    }
+    attempt.fire()
+    check(app.passwordReads == 1 && app.pendingUnlock == nil, "recalibration while reading a credential")
+    checkNoSubmission(app, "threshold change during submission")
 }
 
 // State can also change without a notification or while a keychain prompt runs a nested event loop.

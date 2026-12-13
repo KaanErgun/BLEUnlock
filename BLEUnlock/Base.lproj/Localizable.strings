@@ -102,3 +102,12 @@
 "zone_warning" = "If your devices are already away, normal locking may lock this Mac immediately.";
 "zone_invalid" = "The saved zone could not be read. Set it up again.";
 "zone_distance" = "Distance from center";
+
+"threshold_custom" = "Custom thresholds";
+"threshold_defaults" = "Default thresholds";
+"threshold_lock" = "Lock";
+"threshold_unlock" = "Unlock";
+"threshold_reset" = "Use defaults";
+"threshold_help" = "Adjusting a value saves both thresholds for this device.";
+"threshold_disabled" = "Actions switched off globally stay off even with custom thresholds.";
+"threshold_global" = "General settings";

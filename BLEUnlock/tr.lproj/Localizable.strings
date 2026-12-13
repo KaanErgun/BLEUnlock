@@ -102,3 +102,12 @@
 "zone_warning" = "Cihazlarınız zaten uzaktaysa normal kilitleme kuralları devreye girdiğinde Mac hemen kilitlenebilir.";
 "zone_invalid" = "Kayıtlı bölge okunamadı. Bölgeyi yeniden ayarlayın.";
 "zone_distance" = "Merkeze uzaklık";
+
+"threshold_custom" = "Özel eşikler";
+"threshold_defaults" = "Varsayılan eşikler";
+"threshold_lock" = "Kilitle";
+"threshold_unlock" = "Kilidi aç";
+"threshold_reset" = "Varsayılana dön";
+"threshold_help" = "Bir değeri değiştirdiğinizde iki eşik de bu cihaza özel olur.";
+"threshold_disabled" = "Genel ayarda kapalı olan işlemler özel eşiklerle de kapalı kalır.";
+"threshold_global" = "Genel ayarlar";

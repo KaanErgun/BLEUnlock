@@ -102,3 +102,12 @@
 "zone_warning" = "Sind deine Geräte bereits außer Reichweite, können die normalen Sperrregeln diesen Mac sofort sperren.";
 "zone_invalid" = "Die gespeicherte Zone konnte nicht gelesen werden. Richte sie erneut ein.";
 "zone_distance" = "Abstand zum Mittelpunkt";
+
+"threshold_custom" = "Eigene Schwellen";
+"threshold_defaults" = "Standardschwellen";
+"threshold_lock" = "Sperren";
+"threshold_unlock" = "Entsperren";
+"threshold_reset" = "Standardwerte";
+"threshold_help" = "Änderst du einen Wert, werden beide Schwellen für dieses Gerät gespeichert.";
+"threshold_disabled" = "Global deaktivierte Aktionen bleiben auch bei eigenen Schwellen ausgeschaltet.";
+"threshold_global" = "Allgemeine Einstellungen";
