@@ -50,6 +50,7 @@ enum ZoneStatus: Equatable {
 
 enum SafeZonePolicy {
     static let maxAge: Double = 120
+    static let displayIdleLimit: Double = 2 * 60
 
     static func fresh(timestamp: Double, now: Double) -> Bool {
         let age = now - timestamp

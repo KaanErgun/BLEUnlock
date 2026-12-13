@@ -106,7 +106,7 @@
 "zone_keep_warning" = "即使附近没有蓝牙设备，Mac 也可能自动解锁。手动锁定后也一样。其他人可能因此使用你的 Mac。";
 "zone_keep_blocked" = "自动解锁已关闭，或“唤醒但不解锁”已开启。在当前设置下，BLEUnlock 不会解锁 Mac。";
 "zone_display" = "保持屏幕常亮";
-"zone_display_help" = "关闭后，屏幕会像往常一样变暗并进入睡眠状态。屏幕唤醒时可按位置解锁。";
+"zone_display_help" = "在此区域内，若 2 分钟无操作，BLEUnlock 会请求让屏幕进入睡眠。唤醒屏幕时，Mac 可能会自动解锁。";
 "zone_display_on" = "闲置时屏幕会保持常亮，耗电量可能增加。";
 "zone_privacy" = "安全区域存储在这台 Mac 上。BLEUnlock 不会保存你的移动轨迹。";
 "zone_warning" = "如果设备已经离开，恢复正常锁定规则后，这台 Mac 可能会立即锁定。";

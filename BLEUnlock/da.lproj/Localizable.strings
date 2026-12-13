@@ -106,7 +106,7 @@
 "zone_keep_warning" = "Din Mac kan blive låst op uden en Bluetooth-enhed i nærheden, også efter manuel låsning. Andre kan få adgang.";
 "zone_keep_blocked" = "Automatisk oplåsning er slået fra, eller Væk uden at låse op er slået til. Med disse indstillinger låser BLEUnlock ikke din Mac op.";
 "zone_display" = "Hold skærmen tændt";
-"zone_display_help" = "Når dette er slået fra, dæmpes og slukkes skærmen som normalt. Oplåsning efter placering kan ske, når skærmen vågner.";
+"zone_display_help" = "I denne zone forsøger BLEUnlock at sætte skærmen på vågeblus efter 2 minutters inaktivitet. Din Mac kan låses op, når du vækker skærmen.";
 "zone_display_on" = "Skærmen forbliver tændt, når du ikke bruger din Mac. Det kan øge batteriforbruget.";
 "zone_privacy" = "Zonen gemmes på denne Mac. BLEUnlock gemmer ingen historik over dine bevægelser.";
 "zone_warning" = "Hvis dine enheder allerede er væk, kan de normale låseregler låse din Mac med det samme.";

@@ -17,6 +17,8 @@ app_methods = [
     "safeZoneChanged", "handleDeparture", "performAutomaticLock",
     "resolveDeferredDeparture", "attemptZoneUnlock", "zoneUnlockAllowed",
     "sessionResigned", "sessionActivated",
+    "updateZoneIdleTimer", "scheduleZoneIdleCheck", "shouldPreserveScreensaver",
+    "onScreensaverStart", "onScreensaverStop",
 ]
 configurations = {
     "AppRuntime": ("AppDelegate.swift", app_methods),

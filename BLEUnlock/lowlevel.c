@@ -1,5 +1,6 @@
 #include "lowlevel.h"
 #include <CoreFoundation/CFNumber.h>
+#include <CoreGraphics/CGEventSource.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <IOKit/IOKitLib.h>
 #include <math.h>
@@ -8,6 +9,25 @@ IOReturn wakeDisplay(void)
 {
     static IOPMAssertionID assertionID;
     return IOPMAssertionDeclareUserActivity(CFSTR("BLEUnlock"), kIOPMUserActiveLocal, &assertionID);
+}
+
+double zoneInputIdleSeconds(void)
+{
+    // Only query elapsed time. No event tap or input contents are needed.
+    return CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType);
+}
+
+bool zoneDisplaySleepAllowed(void)
+{
+    CFDictionaryRef status = NULL;
+    if (IOPMCopyAssertionsStatus(&status) != kIOReturnSuccess || !status) return false;
+    // Respect video players and presentations. A system-only assertion can coexist with display sleep.
+    CFNumberRef level = CFDictionaryGetValue(status, kIOPMAssertPreventUserIdleDisplaySleep);
+    int value = 0;
+    bool allowed = level && CFGetTypeID(level) == CFNumberGetTypeID() &&
+        CFNumberGetValue(level, kCFNumberIntType, &value) && value == 0;
+    CFRelease(status);
+    return allowed;
 }
 
 void sleepDisplay(void)

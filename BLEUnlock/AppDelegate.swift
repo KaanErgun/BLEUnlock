@@ -44,6 +44,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     var pendingUsesZone = false
     var zoneActive = false
     var zoneDisplayActive = false
+    var zoneIdleTimer: Timer?
+    var zoneSleepRequested = false
     var zoneAttempted = false
     var zoneWakeRequested = false
     var sessionInactive = false
@@ -345,6 +347,58 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             session[kCGSessionUserIDKey] as? UInt32 == getuid()
     }
 
+    func shouldPreserveScreensaver() -> Bool {
+        // A lock can arrive before screensDidSleep. Input during this interval resets the idle timer.
+        return zoneSleepRequested || (inScreensaver && safeZone.suppressesLock && !safeZone.keepsDisplayAwake)
+    }
+
+    func updateZoneIdleTimer() {
+        guard !displaySleep, !systemSleep, !sessionInactive, safeZone.suppressesLock,
+              !safeZone.keepsDisplayAwake, isCurrentConsoleSession() else {
+            zoneIdleTimer?.invalidate()
+            zoneIdleTimer = nil
+            zoneSleepRequested = false
+            return
+        }
+        // A location refresh is not user input. Keep the existing deadline.
+        if zoneIdleTimer == nil { scheduleZoneIdleCheck(after: SafeZonePolicy.displayIdleLimit) }
+    }
+
+    func scheduleZoneIdleCheck(after delay: TimeInterval) {
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] timer in
+            guard let self = self, self.zoneIdleTimer === timer else { return }
+            self.zoneIdleTimer = nil
+            if self.zoneSleepRequested {
+                // No sleep notification arrived. Do not block subsequent unlocks indefinitely.
+                self.zoneSleepRequested = false
+                self.updateZoneIdleTimer()
+                return
+            }
+            guard !self.displaySleep, !self.systemSleep, !self.sessionInactive,
+                  self.safeZone.suppressesLock, !self.safeZone.keepsDisplayAwake,
+                  self.isCurrentConsoleSession() else { return }
+            let idle = zoneInputIdleSeconds()
+            guard idle.isFinite && idle >= 0 else {
+                self.scheduleZoneIdleCheck(after: 15)
+                return
+            }
+            let remaining = SafeZonePolicy.displayIdleLimit - idle
+            if remaining > 0 {
+                self.scheduleZoneIdleCheck(after: max(remaining, 0.1))
+            } else if !zoneDisplaySleepAllowed() {
+                self.scheduleZoneIdleCheck(after: 15)
+            } else {
+                self.cancelWakeAttempts()
+                self.zoneSleepRequested = true
+                self.scheduleZoneIdleCheck(after: 5)
+                lockLogger.info("zone_display_sleep_requested")
+                sleepDisplay()
+            }
+        }
+        zoneIdleTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     func zoneUnlockAllowed() -> Bool {
         return !systemSleep && !sessionInactive && !invalidRule &&
             ble.unlockRSSI != ble.UNLOCK_DISABLED && !prefs.bool(forKey: "wakeWithoutUnlocking") &&
@@ -357,7 +411,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         guard !sessionInactive, !systemSleep, !zoneAttempted, !invalidRule,
               ble.unlockRSSI != ble.UNLOCK_DISABLED, !prefs.bool(forKey: "wakeWithoutUnlocking") else { return }
         // Without the display opt-in, wait for a real wake before requesting a new fix.
-        guard !displaySleep || safeZone.keepsDisplayAwake else { return }
+        guard !shouldPreserveScreensaver(), !displaySleep || safeZone.keepsDisplayAwake else { return }
         guard zoneUnlockAllowed() else {
             if refresh { safeZone.refreshForUnlock() }
             return
@@ -388,6 +442,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             _ = setZoneDisplayAwake(seconds)
         }
         zoneDisplayActive = seconds > 0
+        updateZoneIdleTimer()
         if !zoneDisplayActive {
             zoneWakeRequested = false
             if displaySleep && inside { cancelWakeAttempts() }
@@ -483,7 +538,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func canSubmitUnlock(_ timer: Timer) -> Bool {
         guard pendingUnlock === timer, !systemSleep, !displaySleep, !sessionInactive,
-              isCurrentConsoleSession() else { return false }
+              !shouldPreserveScreensaver(), isCurrentConsoleSession() else { return false }
         // Never substitute one authorization source for another during Keychain access.
         if pendingUsesZone { return zoneUnlockAllowed() && isScreenLocked() }
         return !manualLock && ble.presence && ble.unlockRSSI != ble.UNLOCK_DISABLED &&
@@ -491,7 +546,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func tryUnlockScreen(usingZone: Bool = false) {
-        guard !sessionInactive, !zoneAttempted || (!usingZone && !safeZone.keepsUnlocked),
+        guard !sessionInactive, !shouldPreserveScreensaver(),
+              !zoneAttempted || (!usingZone && !safeZone.keepsUnlocked),
               !usingZone || zoneUnlockAllowed() else { return }
         let skipReason = shouldAttemptUnlock(
             manualLock: manualLock && !usingZone, presence: usingZone || ble.presence,
@@ -556,6 +612,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onDisplayWake() {
         lockLogger.info("display_wake")
         displaySleep = false
+        zoneSleepRequested = false
+        zoneIdleTimer?.invalidate()
+        zoneIdleTimer = nil
+        updateZoneIdleTimer()
         zoneWakeRequested = false
         cancelWakeAttempts()
         if safeZone.keepsUnlocked { attemptZoneUnlock(refresh: true) }
@@ -565,6 +625,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onDisplaySleep() {
         lockLogger.info("display_sleep")
         displaySleep = true
+        updateZoneIdleTimer()
         cancelWakeAttempts()
         if safeZone.keepsDisplayAwake && safeZone.keepsUnlocked && isScreenLocked() {
             attemptZoneUnlock(refresh: true)
@@ -645,11 +706,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onScreensaverStart() {
         lockLogger.info("screensaver_start")
         inScreensaver = true
+        if shouldPreserveScreensaver() { cancelWakeAttempts() }
     }
 
     @objc func onScreensaverStop() {
         lockLogger.info("screensaver_stop")
+        let deferred = shouldPreserveScreensaver()
         inScreensaver = false
+        guard deferred, !zoneSleepRequested, !displaySleep, !systemSleep, !sessionInactive else { return }
+        if safeZone.keepsUnlocked { attemptZoneUnlock(refresh: true) }
+        if pendingUnlock == nil { tryUnlockScreen() }
     }
 
     @objc func selectDevice(item: NSMenuItem) {

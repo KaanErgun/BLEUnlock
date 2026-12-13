@@ -106,7 +106,7 @@
 "zone_keep_warning" = "Bluetooth cihazı yakında olmasa bile Mac’in kilidi açılabilir. Elle kilitlediğinizde de bu geçerlidir. Başkaları Mac’inize erişebilir.";
 "zone_keep_blocked" = "Otomatik kilit açma kapalı veya “Kilidi açmadan uyandır” açık. Bu ayarlarla BLEUnlock kilidi açmaz.";
 "zone_display" = "Ekranı açık tut";
-"zone_display_help" = "Kapalıyken ekran normal süresinde kararır ve kapanır. Konumla açma etkinse ekran uyandığında kilit açma denenir.";
+"zone_display_help" = "Bu bölgede 2 dakika işlem yapmazsanız BLEUnlock ekranı uyutmayı dener. Ekranı uyandırdığınızda kilit açılabilir.";
 "zone_display_on" = "Ekran boşta kapanmaz. Pil tüketimi artabilir.";
 "zone_privacy" = "Bölge bu Mac’te saklanır. BLEUnlock konum geçmişinizi kaydetmez.";
 "zone_warning" = "Cihazlarınız zaten uzaktaysa normal kilitleme kuralları devreye girdiğinde Mac hemen kilitlenebilir.";

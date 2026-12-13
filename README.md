@@ -159,11 +159,17 @@ sleeping Mac with the lid closed.
 
 #### Keep display awake
 
-This option starts off for both new and existing zones. While BLEUnlock has
-confirmed the Mac is inside and paused auto-lock, the display dims and sleeps
-on its usual schedule. Even **Wake on Proximity** leaves it asleep. When you
-wake the display, BLEUnlock can try to unlock the Mac if your settings allow
-it and the location check passes.
+**Keep display awake** is off by default for new and existing zones. When
+both this option and **Auto-lock inside this zone** are off, BLEUnlock asks
+macOS to put the display to sleep **2 minutes after your last input**. It does
+this only while it can confirm the Mac is inside. If another app is keeping
+the display awake, BLEUnlock waits. **Your system-wide display sleep settings
+stay unchanged.**
+
+In this mode, the display stays asleep even with **Wake on Proximity** enabled.
+Neither a Bluetooth signal nor a location update dismisses the screen saver.
+When you wake the display or dismiss the screen saver, BLEUnlock can try again
+if your settings and the applicable location or Bluetooth rule allow unlocking.
 
 Turn this option on to keep the display awake while idle. BLEUnlock requests
 a time-limited `PreventUserIdleDisplaySleep` assertion while the Mac is inside.

@@ -106,7 +106,7 @@
 "zone_keep_warning" = "Dein Mac kann ohne Bluetooth-Gerät in der Nähe entsperrt werden, auch wenn du ihn manuell sperrst. Andere können Zugriff erhalten.";
 "zone_keep_blocked" = "Automatisches Entsperren ist aus oder „Aufwecken ohne Entsperren“ ist aktiv. Mit diesen Einstellungen entsperrt BLEUnlock den Mac nicht.";
 "zone_display" = "Display eingeschaltet lassen";
-"zone_display_help" = "Ist diese Option aus, wird das Display wie gewohnt gedimmt und ausgeschaltet. Beim Aufwachen ist das Entsperren nach Standort möglich.";
+"zone_display_help" = "In dieser Zone versucht BLEUnlock nach 2 Minuten Inaktivität, das Display auszuschalten. Beim Aufwecken kann sich der Mac entsperren.";
 "zone_display_on" = "Das Display bleibt bei Inaktivität an. Das kann mehr Akkuleistung verbrauchen.";
 "zone_privacy" = "Die Zone wird auf diesem Mac gespeichert. BLEUnlock speichert keinen Standortverlauf.";
 "zone_warning" = "Sind deine Geräte bereits außer Reichweite, können die normalen Sperrregeln diesen Mac sofort sperren.";

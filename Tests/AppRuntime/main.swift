@@ -12,6 +12,12 @@ extension String.StringInterpolation {
 let lockLogger = TestLogger()
 let unlockLogger = TestLogger()
 var wakeRequests = 0
+var idleSeconds = 0.0
+var displaySleepAllowed = true
+var sleepRequests = 0
+func zoneInputIdleSeconds() -> Double { idleSeconds }
+func zoneDisplaySleepAllowed() -> Bool { displaySleepAllowed }
+func sleepDisplay() { sleepRequests += 1 }
 var zoneDisplayCalls: [Double] = []
 @discardableResult
 func setZoneDisplayAwake(_ seconds: Double) -> Bool {
@@ -147,6 +153,8 @@ final class AppRuntime {
     var pendingUnlock: Timer?
     var zoneActive = false
     var zoneDisplayActive = false
+    var zoneIdleTimer: Timer?
+    var zoneSleepRequested = false
     var zoneAttempted = false
     var pendingUsesZone = false
     var zoneWakeRequested = false
@@ -482,6 +490,9 @@ do {
 // be hidden by a change in the simulated OS lock state.
 func zoneApp(inside: Bool) -> AppRuntime {
     wakeRequests = 0
+    idleSeconds = 0
+    displaySleepAllowed = true
+    sleepRequests = 0
     zoneDisplayCalls = []
     let app = keyApp([])
     app.defaultLocked = false
@@ -668,6 +679,260 @@ func revokeZone(_ app: AppRuntime) {
     app.safeZone.keepsDisplayAwake = false
     app.safeZone.remainingSeconds = 0
     app.safeZone.suppressesLock = false
+}
+
+// Fire the production one-shot timers directly, without waiting or changing the host display.
+func idleTimer(_ app: AppRuntime, after delay: TimeInterval, _ label: String) -> Timer {
+    guard let timer = app.zoneIdleTimer, timer.isValid else { fatalError("No idle timer: \(label)") }
+    check(abs(timer.fireDate.timeIntervalSinceNow - delay) < 1, "Idle deadline: \(label)")
+    return timer
+}
+
+for enableUnlock in [false, true] {
+    for state in [ProximityState.near, .away, .unknown] {
+        let app = zoneApp(inside: true)
+        app.ble.state = state
+        app.safeZone.keepsUnlocked = enableUnlock
+        app.safeZone.canUnlockHere = enableUnlock
+        // Idle time accumulated before entry must not turn the display off immediately.
+        idleSeconds = 180
+        app.safeZoneChanged()
+        let first = idleTimer(app, after: 120, "entry with pre-existing idle time")
+        let deadline = first.fireDate
+        app.safeZone.canUnlockHere = false
+        app.safeZoneChanged()
+        app.safeZoneChanged()
+        check(app.zoneIdleTimer === first && first.fireDate == deadline && sleepRequests == 0,
+              "New fixes and expiry of unlock evidence must not postpone display sleep")
+        idleSeconds = 42.5
+        first.fire()
+        let remaining = idleTimer(app, after: 77.5, "recent input")
+        check(!first.isValid && sleepRequests == 0, "Recent input postpones display sleep")
+        app.safeZoneChanged()
+        check(app.zoneIdleTimer === remaining, "Location refresh retains the remaining delay")
+        idleSeconds = 120
+        remaining.fire()
+        remaining.fire()
+        check(sleepRequests == 1 && wakeRequests == 0, "Request display sleep once at the two-minute boundary")
+        checkLockEffects(app, [], "display sleep does not lock or pause media")
+        checkNoSubmission(app, "display sleep while the desktop is open")
+        app.onDisplaySleep()
+        app.safeZoneChanged()
+        check(app.zoneIdleTimer == nil && sleepRequests == 1, "A sleeping display has no idle timer")
+        app.onDisplayWake()
+        let next = idleTimer(app, after: 120, "wake resets the full idle interval")
+        check(next !== remaining && sleepRequests == 1, "Pre-wake idle time cannot immediately put the display back to sleep")
+        app.onDisplaySleep()
+    }
+}
+
+do {
+    let app = zoneApp(inside: true)
+    app.safeZoneChanged()
+    let first = idleTimer(app, after: 120, "another application prevents sleep")
+    idleSeconds = 150
+    displaySleepAllowed = false
+    first.fire()
+    let retry = idleTimer(app, after: 15, "sleep veto")
+    check(sleepRequests == 0, "Respect the display sleep veto and retry later")
+    displaySleepAllowed = true
+    idleSeconds = 10
+    retry.fire()
+    let next = idleTimer(app, after: 110, "input while sleep was blocked")
+    check(sleepRequests == 0, "Recheck the last input after a sleep veto")
+    idleSeconds = 130
+    next.fire()
+    check(sleepRequests == 1, "Allow sleep when idle and no longer blocked")
+    app.onDisplaySleep()
+}
+
+for invalid in [Double.nan, .infinity, -1] {
+    let app = zoneApp(inside: true)
+    app.safeZoneChanged()
+    idleSeconds = invalid
+    app.zoneIdleTimer?.fire()
+    let retry = idleTimer(app, after: 15, "invalid idle measurement")
+    check(sleepRequests == 0 && !app.zoneSleepRequested, "Never sleep on an invalid idle measurement")
+    idleSeconds = 0
+    retry.fire()
+    _ = idleTimer(app, after: 120, "input resumed")
+    app.onDisplaySleep()
+}
+
+// Lock and BLE notifications may arrive before macOS acknowledges display sleep.
+for result in ["sleep", "wake", "timeout"] {
+    let (app, pending) = pendingZoneAttempt()
+    app.manualLock = false
+    idleSeconds = 120
+    app.zoneIdleTimer?.fire()
+    let timeout = idleTimer(app, after: 5, "waiting for display sleep")
+    check(!pending.isValid && app.zoneSleepRequested && sleepRequests == 1,
+          "A display sleep request revokes the pending attempt")
+    pending.fire()
+    app.onLock()
+    app.safeZoneChanged()
+    app.safeZoneChanged()
+    app.ble.presence = true
+    app.updatePresence(presence: true, reason: "close")
+    app.onScreensaverStart()
+    app.onScreensaverStop()
+    check(app.zoneIdleTimer === timeout && app.zoneSleepRequested && sleepRequests == 1,
+          "Intervening notifications cannot restart the sleep request or extend its timeout")
+    check(app.passwordReads == 0 && app.pendingUnlock == nil && wakeRequests == 0,
+          "Do not undo a pending display sleep through BLE, a new fix or a screensaver stop")
+    checkNoSubmission(app, "waiting for the sleep notification")
+    switch result {
+    case "sleep":
+        app.onDisplaySleep()
+        check(!app.zoneSleepRequested && app.zoneIdleTimer == nil, "Display sleep consumes the request")
+        timeout.fire()
+        check(app.pendingUnlock == nil && wakeRequests == 0, "A stale timeout cannot wake a sleeping display")
+        app.onDisplayWake()
+    case "wake":
+        app.onDisplayWake()
+    default:
+        timeout.fire()
+        check(!app.zoneSleepRequested && sleepRequests == 1, "A missing sleep notification cannot block unlock indefinitely")
+        app.onLock()
+    }
+    check(!timeout.isValid && !app.zoneSleepRequested && app.pendingUsesZone && app.pendingUnlock?.isValid == true,
+          "Re-evaluate valid zone access after display wake or timeout: \(result)")
+    _ = idleTimer(app, after: 120, "new idle period after \(result)")
+    app.cancelPendingUnlock()
+    app.onDisplaySleep()
+}
+
+let idleCancellations: [(String, (AppRuntime) -> Void)] = [
+    ("zone exit or lost permission", { revokeZone($0); $0.safeZoneChanged() }),
+    ("display preference enabled", {
+        $0.safeZone.keepsDisplayAwake = true
+        $0.safeZone.remainingSeconds = 100
+        $0.safeZoneChanged()
+    }),
+    ("display asleep", { $0.onDisplaySleep() }),
+    ("system asleep", { $0.onSystemSleep() }),
+    ("inactive session", { $0.sessionResigned() }),
+    ("another console user", { $0.sessionActive = false; $0.safeZoneChanged() }),
+]
+for (reason, cancel) in idleCancellations {
+    let app = zoneApp(inside: true)
+    app.safeZoneChanged()
+    let timer = idleTimer(app, after: 120, reason)
+    idleSeconds = 121
+    cancel(app)
+    app.safeZoneChanged()
+    check(!timer.isValid && app.zoneIdleTimer == nil, "Cancel and do not rearm: \(reason)")
+    timer.fire()
+    check(sleepRequests == 0, "Canceled timer has no display effect: \(reason)")
+}
+
+// A Core Location or session notification may be queued behind the timer itself.
+let delayedChanges: [(String, (AppRuntime) -> Void)] = [
+    ("expired fix", revokeZone),
+    ("console changed", { $0.sessionActive = false }),
+    ("display protected", { $0.safeZone.keepsDisplayAwake = true }),
+]
+for (reason, change) in delayedChanges {
+    let app = zoneApp(inside: true)
+    app.safeZoneChanged()
+    let timer = idleTimer(app, after: 120, reason)
+    change(app)
+    idleSeconds = 200
+    timer.fire()
+    check(sleepRequests == 0, "Recheck eligibility before requesting sleep: \(reason)")
+}
+
+for saverFirst in [true, false] {
+    let app = zoneAccessApp()
+    app.manualLock = false
+    app.defaultLocked = false
+    app.safeZoneChanged()
+    let idle = idleTimer(app, after: 120, "before screensaver")
+    if saverFirst { app.onScreensaverStart() }
+    app.defaultLocked = true
+    app.onLock()
+    let pending = app.pendingUnlock
+    if !saverFirst {
+        check(pending?.isValid == true, "A lock can arrive before the screensaver notification")
+        app.onScreensaverStart()
+    }
+    check(app.shouldPreserveScreensaver() && app.pendingUnlock == nil && pending?.isValid != true,
+          "Preserve the screensaver regardless of lock notification order")
+    pending?.fire()
+    app.safeZoneChanged()
+    app.onLock()
+    app.ble.presence = true
+    app.updatePresence(presence: true, reason: "close")
+    check(app.pendingUnlock == nil && app.passwordReads == 0 && wakeRequests == 0,
+          "Lock, location and nearby BLE cannot interrupt a protected screensaver")
+    check(app.zoneIdleTimer === idle, "The screensaver must not postpone display sleep")
+    checkNoSubmission(app, "screensaver before display sleep")
+    app.onScreensaverStop()
+    check(!app.inScreensaver && app.pendingUsesZone && app.pendingUnlock?.isValid == true,
+          "An active, awake session can unlock after the screensaver stops")
+    app.pendingUnlock?.fire()
+    check(app.passwordReads == 1 && postedEvents.count == 4, "One submission after the screensaver stops")
+}
+
+for wakeOnly in [true, false] {
+    let (app, timer) = pendingApp()
+    app.safeZone.suppressesLock = true
+    app.safeZoneChanged()
+    app.onScreensaverStart()
+    timer.fire()
+    check(!timer.isValid && app.pendingUnlock == nil, "Cancel an existing BLE attempt when the screensaver starts")
+    app.prefs.set(wakeOnly, forKey: "wakeWithoutUnlocking")
+    app.updatePresence(presence: true, reason: "close")
+    check(app.passwordReads == 0 && app.pendingUnlock == nil, "Do not restart a BLE attempt over the screensaver")
+    checkNoSubmission(app, "no BLE Escape key even with wake-only enabled")
+}
+
+for wakeFirst in [true, false] {
+    let app = zoneAccessApp()
+    app.onScreensaverStart()
+    app.onDisplaySleep()
+    app.safeZoneChanged()
+    if wakeFirst { app.onDisplayWake() } else { app.onScreensaverStop() }
+    check(app.passwordReads == 0 && app.pendingUnlock == nil && wakeRequests == 0,
+          "A delayed stop or wake notification alone cannot authorize input")
+    checkNoSubmission(app, "waiting for both display wake and screensaver end")
+    if wakeFirst { app.onScreensaverStop() } else { app.onDisplayWake() }
+    check(app.pendingUsesZone && app.pendingUnlock?.isValid == true, "Recheck after both notifications arrive")
+    app.cancelPendingUnlock()
+}
+
+do {
+    let (app, timer) = pendingZoneAttempt()
+    app.duringRead = { $0.onScreensaverStart() }
+    timer.fire()
+    check(app.passwordReads == 1 && app.pendingUnlock == nil, "Screen protection can begin during a credential lookup")
+    checkNoSubmission(app, "screensaver started during credential lookup")
+}
+
+for inactive in [true, false] {
+    let app = zoneAccessApp()
+    app.onScreensaverStart()
+    if inactive { app.sessionResigned() } else { app.onSystemSleep() }
+    app.onScreensaverStop()
+    app.safeZoneChanged()
+    check(app.pendingUnlock == nil && app.passwordReads == 0 && wakeRequests == 0,
+          "A delayed screensaver stop cannot reactivate a sleeping or inactive session")
+    checkNoSubmission(app, "late screensaver stop")
+}
+
+for inside in [false, true] {
+    let app = zoneApp(inside: inside)
+    app.safeZone.keepsDisplayAwake = inside
+    app.safeZone.remainingSeconds = 90
+    app.defaultLocked = true
+    app.safeZoneChanged()
+    app.onScreensaverStart()
+    check(!app.shouldPreserveScreensaver() && app.zoneIdleTimer == nil,
+          "Outside the zone and with explicit display protection, keep normal BLE behavior")
+    app.updatePresence(presence: true, reason: "close")
+    check(postedEvents.map { $0.key } == [0x35, 0x35] && app.pendingUnlock?.isValid == true,
+          "A normal BLE arrival can still dismiss the screensaver where allowed")
+    app.cancelPendingUnlock()
 }
 
 // Neither a valid fix nor the lock notification should wake a sleeping display

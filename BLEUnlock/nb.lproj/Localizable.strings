@@ -106,7 +106,7 @@
 "zone_keep_warning" = "Macen kan låses opp uten en Bluetooth-enhet i nærheten, selv etter at du har låst den manuelt. Andre kan få tilgang.";
 "zone_keep_blocked" = "Automatisk opplåsing er av, eller «Vekk uten å låse opp» er på. Med disse innstillingene låser ikke BLEUnlock opp Macen.";
 "zone_display" = "Hold skjermen på";
-"zone_display_help" = "Når dette er av, dempes og slukkes skjermen som vanlig. Opplåsing etter posisjon kan skje når skjermen våkner.";
+"zone_display_help" = "I denne sonen prøver BLEUnlock å sette skjermen i dvale etter 2 minutter uten aktivitet. Macen kan låses opp når du vekker skjermen.";
 "zone_display_on" = "Skjermen forblir på når Macen er inaktiv. Det kan øke batteriforbruket.";
 "zone_privacy" = "Sonen lagres på denne Macen. BLEUnlock lagrer ingen posisjonshistorikk.";
 "zone_warning" = "Hvis enhetene dine allerede er borte, kan de vanlige låsereglene låse Macen med en gang.";

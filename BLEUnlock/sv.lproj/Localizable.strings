@@ -106,7 +106,7 @@
 "zone_keep_warning" = "Datorn kan låsas upp utan en Bluetooth-enhet i närheten, även om du låst den manuellt. Andra kan få åtkomst.";
 "zone_keep_blocked" = "Automatisk upplåsning är avstängd eller ”Väck utan att låsa upp” är på. Med dessa inställningar låser BLEUnlock inte upp datorn.";
 "zone_display" = "Håll skärmen tänd";
-"zone_display_help" = "När det här är avstängt tonas skärmen ned och släcks som vanligt. Platsbaserad upplåsning kan ske när skärmen väcks.";
+"zone_display_help" = "I den här zonen försöker BLEUnlock försätta skärmen i vila efter 2 minuters inaktivitet. Datorn kan låsas upp när du väcker skärmen.";
 "zone_display_on" = "Skärmen förblir tänd när datorn är inaktiv. Det kan öka batteriförbrukningen.";
 "zone_privacy" = "Zonen sparas på denna Mac. BLEUnlock sparar ingen platshistorik.";
 "zone_warning" = "Om enheterna redan är borta kan de vanliga låsreglerna låsa datorn direkt.";

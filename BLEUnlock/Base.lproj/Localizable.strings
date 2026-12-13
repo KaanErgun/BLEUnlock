@@ -106,7 +106,7 @@
 "zone_keep_warning" = "Your Mac may unlock without a nearby Bluetooth device, even after you lock it manually. Others may gain access.";
 "zone_keep_blocked" = "Auto-unlock is off or Wake without Unlocking is on. BLEUnlock won’t unlock your Mac with these settings.";
 "zone_display" = "Keep display awake";
-"zone_display_help" = "When off, the display dims and sleeps as usual. Location unlock can run when the display wakes.";
+"zone_display_help" = "In this zone, BLEUnlock requests display sleep after 2 minutes of inactivity. Your Mac may unlock when you wake the display.";
 "zone_display_on" = "The display stays on while idle. This may use more battery.";
 "zone_privacy" = "The zone is stored on this Mac. BLEUnlock never saves a history of your movements.";
 "zone_warning" = "If your devices are already away, normal locking may lock this Mac immediately.";
