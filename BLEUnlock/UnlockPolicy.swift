@@ -27,10 +27,6 @@ func chunksUTF16(_ string: String, per count: Int = 20) -> [[UInt16]] {
     }
 }
 
-func isForeignUnlock(now: Double, unlockedAt: Double, window: Double = 10) -> Bool {
-    now >= unlockedAt + window
-}
-
 func parseThreshold(_ text: String) -> Int? {
     guard let value = Int(text), (-100 ... -1).contains(value) else { return nil }
     return value

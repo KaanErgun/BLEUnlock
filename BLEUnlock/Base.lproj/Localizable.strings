@@ -121,3 +121,10 @@
 "threshold_help" = "Adjusting a value saves both thresholds for this device.";
 "threshold_disabled" = "Actions switched off globally stay off even with custom thresholds.";
 "threshold_global" = "General settings";
+
+"lock_failed" = "Could not confirm that the Mac is locked. Check the screen.";
+"password_read_failed" = "Cannot read the password from Keychain. Check access or set the password again.";
+"password_write_failed" = "Could not save the password to Keychain.";
+"login_item_failed" = "Could not change Launch at Login. Check Login Items in System Settings.";
+"panel_undecided" = "In between";
+"invalid_preferences" = "Check the signal thresholds and timers. Some saved values are invalid.";

@@ -264,7 +264,7 @@ private struct RuleGroup: View {
                 if let uuid = UUID(uuidString: id) {
                     Text(verbatim: String(uuid.uuidString.suffix(4))).font(.caption.monospaced())
                         .foregroundColor(.secondary)
-                    if let value = model.app.ble.reading(for: uuid) ?? model.app.ble.devices[uuid]?.rssi {
+                    if let value = model.app.ble.calibrationReading(for: uuid) {
                         Text(verbatim: "\(value) dBm").font(.callout.monospacedDigit()).fixedSize()
                     }
                 }
@@ -379,7 +379,7 @@ private struct DeviceChoices: View {
                                 Spacer(minLength: 6)
                                 if added {
                                     Text(t("rule_already_added")).font(.caption)
-                                } else if let value = model.app.ble.devices[id]?.rssi {
+                                } else if let value = model.app.ble.calibrationReading(for: id) {
                                     Text(verbatim: "\(value) dBm").monospacedDigit().fixedSize()
                                 }
                             }

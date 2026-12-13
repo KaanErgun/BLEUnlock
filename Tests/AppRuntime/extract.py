@@ -14,9 +14,11 @@ app_methods = [
     "onDisplaySleep", "onSystemSleep", "onSystemWake", "onUnlock",
     "toggleWakeOnProximity", "toggleWakeWithoutUnlocking", "setUnlockRSSI",
     "lockNow", "checkAccessibility", "onLock", "setLockRSSI",
-    "safeZoneChanged", "handleDeparture", "performAutomaticLock",
+    "safeZoneChanged", "handleDeparture", "requestLock", "failLockRequest",
+    "cancelLockRequest", "confirmLock", "confirmUnlock", "cancelVerification",
+    "awaitUnlockConfirmation", "abandonZoneAttempt", "toggleLaunchAtLogin", "loadRadioSettings",
     "resolveDeferredDeparture", "attemptZoneUnlock", "zoneUnlockAllowed",
-    "sessionResigned", "sessionActivated",
+    "sessionResigned", "sessionActivated", "resumeSessionMonitoring",
     "updateZoneIdleTimer", "scheduleZoneIdleCheck", "shouldPreserveScreensaver",
     "onScreensaverStart", "onScreensaverStop",
 ]

@@ -1,94 +1,69 @@
-// Resolve MAC address and device name of BLE device from SQLite database at /Library/Bluetooth introduced in Monterey.
-
+// Monterey and later may expose device metadata in /Library/Bluetooth.
 import Foundation
 import SQLite3
 import os
 
 private let deviceInfoLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "jp.sone.BLEUnlock", category: "device_info")
 
-private var inited = false
-private var db_paired: OpaquePointer?
-private var db_other: OpaquePointer?
+// These handles are optional. A missing or protected system database must never be created.
+final class LEDeviceDatabase {
+    let handle: OpaquePointer
 
-private func connect() {
-    if inited { return }
-
-    if sqlite3_open("/Library/Bluetooth/com.apple.MobileBluetooth.ledevices.paired.db", &db_paired) == SQLITE_OK {
-        deviceInfoLogger.info("database_opened source=paired")
-    } else {
-        db_paired = nil
+    init?(readOnly path: String) {
+        var connection: OpaquePointer?
+        let status = sqlite3_open_v2(path, &connection, SQLITE_OPEN_READONLY, nil)
+        guard status == SQLITE_OK, let db = connection else {
+            if let connection = connection { sqlite3_close_v2(connection) }
+            deviceInfoLogger.info("database_unavailable status=\(status)")
+            return nil
+        }
+        handle = db
     }
 
-    if sqlite3_open("/Library/Bluetooth/com.apple.MobileBluetooth.ledevices.other.db", &db_other) == SQLITE_OK {
-        deviceInfoLogger.info("database_opened source=other")
-    } else {
-        db_other = nil
-    }
-
-    inited = true
+    deinit { sqlite3_close_v2(handle) }
 }
+
+private let pairedDevices = LEDeviceDatabase(readOnly: "/Library/Bluetooth/com.apple.MobileBluetooth.ledevices.paired.db")
+private let otherDevices = LEDeviceDatabase(readOnly: "/Library/Bluetooth/com.apple.MobileBluetooth.ledevices.other.db")
 
 struct LEDeviceInfo {
     var name: String?
     var macAddr: String?
-}
 
-private func getStringFromRow(stmt: OpaquePointer?, index: Int32) -> String? {
-    if sqlite3_column_type(stmt, index) != SQLITE_TEXT { return nil }
-    let s = String(cString: sqlite3_column_text(stmt, index))
-    let trimmed = s.trimmingCharacters(in: .whitespaces)
-    if trimmed == "" { return nil }
-    return trimmed
-}
+    static func lookup(_ uuid: String, paired: OpaquePointer?, other: OpaquePointer?) -> LEDeviceInfo? {
+        query(uuid, in: paired, sql: "SELECT Name, Address, ResolvedAddress FROM PairedDevices WHERE Uuid = ?1")
+            ?? query(uuid, in: other, sql: "SELECT Name, Address, NULL FROM OtherDevices WHERE Uuid = ?1")
+    }
 
-private func getPairedDeviceFromUUID(_ uuid: String) -> LEDeviceInfo? {
-    guard let db = db_paired else { return nil }
-    var stmt: OpaquePointer?
-    if sqlite3_prepare(db, "SELECT Name, Address, ResolvedAddress FROM PairedDevices where Uuid='\(uuid)'", -1, &stmt, nil) != SQLITE_OK {
-        deviceInfoLogger.error("query_failed source=paired status=\(sqlite3_errcode(db))")
-        return nil
-    }
-    if sqlite3_step(stmt) != SQLITE_ROW {
-        return nil
-    }
-    let name = getStringFromRow(stmt: stmt, index: 0)
-    let address = getStringFromRow(stmt: stmt, index: 1)
-    let resolvedAddress = getStringFromRow(stmt: stmt, index: 2)
-    var mac: String? = nil
-    if let addr = resolvedAddress ?? address {
-        // It's like "Public XX:XX:..." or "Random XX:XX:...", so split by space and take the second one
-        let parts = addr.split(separator: " ")
-        if parts.count > 1 {
-            mac = String(parts[1])
+    private static func query(_ uuid: String, in db: OpaquePointer?, sql: String) -> LEDeviceInfo? {
+        guard let db = db else { return nil }
+        return uuid.withCString { text in
+            var statement: OpaquePointer?
+            // Finalize before leaving withCString so SQLite never outlives the bound text.
+            defer { sqlite3_finalize(statement) }
+            let status = sqlite3_prepare_v2(db, sql, -1, &statement, nil)
+            guard status == SQLITE_OK, let stmt = statement else {
+                deviceInfoLogger.error("query_failed status=\(status)")
+                return nil
+            }
+            guard sqlite3_bind_text(stmt, 1, text, -1, nil) == SQLITE_OK,
+                  sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+
+            func column(_ index: Int32) -> String? {
+                guard sqlite3_column_type(stmt, index) == SQLITE_TEXT,
+                      let bytes = sqlite3_column_text(stmt, index) else { return nil }
+                let value = String(cString: bytes).trimmingCharacters(in: .whitespacesAndNewlines)
+                return value.isEmpty ? nil : value
+            }
+
+            // Both address fields use "Public XX:XX:..." or "Random XX:XX:...".
+            let address = column(2) ?? column(1)
+            let mac = address?.split(separator: " ").dropFirst().first.map(String.init)
+            return LEDeviceInfo(name: column(0), macAddr: mac)
         }
     }
-    return LEDeviceInfo(name: name, macAddr: mac)
-}
-
-private func getOtherDeviceFromUUID(_ uuid: String) -> LEDeviceInfo? {
-    guard let db = db_other else { return nil }
-    var stmt: OpaquePointer?
-    if sqlite3_prepare(db, "SELECT Name, Address FROM OtherDevices where Uuid='\(uuid)'", -1, &stmt, nil) != SQLITE_OK {
-        deviceInfoLogger.error("query_failed source=other status=\(sqlite3_errcode(db))")
-        return nil
-    }
-    if sqlite3_step(stmt) != SQLITE_ROW {
-        return nil
-    }
-    let name = getStringFromRow(stmt: stmt, index: 0)
-    let address = getStringFromRow(stmt: stmt, index: 1)
-    var mac: String? = nil
-    if let addr = address {
-        // It's like "Public XX:XX:..." or "Random XX:XX:...", so split by space and take the second one
-        let parts = addr.split(separator: " ")
-        if parts.count > 1 {
-            mac = String(parts[1])
-        }
-    }
-    return LEDeviceInfo(name: name, macAddr: mac)
 }
 
 func getLEDeviceInfoFromUUID(_ uuid: String) -> LEDeviceInfo? {
-    connect()
-    return getPairedDeviceFromUUID(uuid) ?? getOtherDeviceFromUUID(uuid);
+    LEDeviceInfo.lookup(uuid, paired: pairedDevices?.handle, other: otherDevices?.handle)
 }

@@ -45,9 +45,6 @@ for text in ["", "a", String(repeating: "x", count: 20), String(repeating: "x", 
     check(chunks.flatMap { $0 } == Array(text.utf16), "UTF-16 preserves all code units")
     check(chunks.allSatisfy { !$0.isEmpty && $0.count <= 20 }, "UTF-16 event limit")
 }
-for now in [0.0, 99.0, 100.0, 109.999, 110.0, 111.0] {
-    check(isForeignUnlock(now: now, unlockedAt: 100) == (now >= 110), "foreign unlock boundary")
-}
 for value in -100 ... -1 {
     check(parseThreshold(String(value)) == value, "valid threshold: \(value)")
 }

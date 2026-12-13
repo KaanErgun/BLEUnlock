@@ -121,3 +121,10 @@
 "threshold_help" = "Når du ændrer én værdi, gemmes begge grænser for denne enhed.";
 "threshold_disabled" = "Handlinger, der er slået fra i de generelle indstillinger, forbliver slået fra med egne grænser.";
 "threshold_global" = "Generelle indstillinger";
+
+"lock_failed" = "Kunne ikke bekræfte, at Mac er låst. Kontrollér skærmen.";
+"password_read_failed" = "Adgangskoden kunne ikke læses fra nøgleringen. Kontrollér adgangen, eller angiv adgangskoden igen.";
+"password_write_failed" = "Adgangskoden kunne ikke gemmes i nøgleringen.";
+"login_item_failed" = "Start ved login kunne ikke ændres. Kontrollér Log ind-emner i Systemindstillinger.";
+"panel_undecided" = "Imellem";
+"invalid_preferences" = "Kontrollér signalgrænser og tidsrum. Nogle gemte værdier er ugyldige.";

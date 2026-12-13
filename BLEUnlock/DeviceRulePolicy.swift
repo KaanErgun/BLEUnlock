@@ -58,6 +58,30 @@ indirect enum DeviceRule: Equatable, Codable {
         return resolve(self)
     }
 
+    var hasAlternatives: Bool {
+        switch self {
+        case .device: return false
+        case .all(let children): return children.contains(where: \.hasAlternatives)
+        case .any(let children): return children.count > 1 || children.contains(where: \.hasAlternatives)
+        }
+    }
+
+    // The oldest required sample limits a conjunction. A partial alternative
+    // cannot extend the lifetime of a complete match.
+    func latestMatch(_ times: [String: Double]) -> Double? {
+        guard isValid else { return nil }
+        func resolve(_ rule: DeviceRule) -> Double? {
+            switch rule {
+            case .device(let id): return times[id]
+            case .all(let children):
+                let matches = children.compactMap(resolve)
+                return matches.count == children.count ? matches.min() : nil
+            case .any(let children): return children.compactMap(resolve).max()
+            }
+        }
+        return resolve(self)
+    }
+
     func summary(all: String, any: String, label: (String) -> String) -> String {
         func render(_ rule: DeviceRule, nested: Bool) -> String {
             let children: [DeviceRule]

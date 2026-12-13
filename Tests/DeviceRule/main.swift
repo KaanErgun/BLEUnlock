@@ -102,4 +102,12 @@ verify(deep, ["d": .near, "e": .near, "p": .near, "b": .near], .near)
 verify(deep, ["d": .near, "w": .near, "e": .away], .away)
 verify(deep, ["d": .near, "w": .near], .unknown)
 
+check(requiredWatch.latestMatch(["w": 5, "p": 4, "b": 8]) == 5, "AND uses its oldest required evidence")
+check(requiredWatch.latestMatch(["p": 9, "b": 8]) == nil, "An incomplete required rule has no evidence")
+check(optionalWatch.latestMatch(["w": 4, "p": 8, "b": 6]) == 6, "OR uses the freshest complete alternative")
+check(optionalWatch.latestMatch(["w": 4, "p": 8]) == 4, "A partial OR branch cannot extend a deadline")
+for rule in malformed {
+    check(rule.latestMatch(["w": 7, "p": 3]) == nil, "Malformed rules cannot authorize a fresh match")
+}
+
 print("DeviceRule: \(checks) checks passed")

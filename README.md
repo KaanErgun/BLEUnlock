@@ -87,6 +87,13 @@ easy to read. Each device can appear once.
 **Status** shows the rule result and each device's signal. The lock delay and timeout
 are shared settings, with a separate timer for each device. A weak signal starts that device's lock delay.
 A missing signal counts as away after its timeout. A pending result cannot trigger a Bluetooth unlock.
+An active disconnect, a reading below the lock threshold or ten seconds without a
+fresh sample revokes that device's permission to wake or unlock immediately.
+Lock delay and signal timeout continue to apply to locking. After a complete
+match, an undecided alternative cannot postpone locking indefinitely. The
+no-signal timeout limits this wait. **In between** indicates a current reading
+that has not established proximity.
+
 When the rule becomes false, normal auto-lock settings apply. When it becomes true,
 normal wake and unlock settings apply. After **Lock Screen Now**, Bluetooth unlock
 requires the rule to become false and then true. **Unlock by location** can
@@ -116,7 +123,8 @@ it off for every device, including devices with custom thresholds.
 Open **Status → Safe zone** at the place you want to use. Click **Use current location**
 to request location access. Check the center and reported accuracy, then choose a
 radius from 50 to 2,000 meters. The initial radius is 200 meters. Review the
-options below before saving. BLEUnlock stores one zone on this Mac and keeps no
+options below before saving. The center requires a reading at most ten seconds old.
+If a request fails or two readings disagree at the same timestamp, wait for a new reading. BLEUnlock stores one zone on this Mac and keeps no
 location history.
 
 **Auto-lock inside this zone** starts off. BLEUnlock pauses automatic locking only
@@ -305,6 +313,11 @@ On locking and unlocking, BLEUnlock runs a script located here:
 ```
 ~/Library/Application Scripts/jp.sone.BLEUnlock/event
 ```
+
+The app waits for macOS to confirm the lock or unlock before running the script.
+The `unlocked` event requires a password submission followed by a confirmed
+unlock within two seconds. macOS does not identify a concurrent Touch ID or
+Apple Watch unlock, so the event is an estimate of which method succeeded.
 
 The first argument identifies the event. With one device, the script also receives
 the last RSSI as a second argument when available. Multi-device rules

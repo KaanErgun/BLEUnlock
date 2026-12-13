@@ -80,7 +80,7 @@ private final class PanelModel: ObservableObject {
     var signal: PanelSignal {
         let id = app.monitoredIDs.first
         return PanelSignal(powered: app.ble.centralMgr.state == .poweredOn,
-                           selected: id != nil, state: app.ble.state,
+                           selected: id != nil, state: app.ble.displayState,
                            sample: id.flatMap(app.ble.reading(for:)))
     }
 
@@ -125,6 +125,9 @@ private struct StatusPanel: View {
     private var app: AppDelegate { model.app }
     private var ble: BLE { app.ble }
     private var accent: Color { .accentColor }
+    private var actionsDisabled: Bool {
+        ble.lockRSSI == ble.LOCK_DISABLED && ble.unlockRSSI == ble.UNLOCK_DISABLED
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -162,8 +165,10 @@ private struct StatusPanel: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
             } else if ble.centralMgr.state != .poweredOn {
                 badge(t("panel_bluetooth"), .orange)
+            } else if actionsDisabled && !app.monitoredIDs.isEmpty {
+                badge(t("panel_off"), .secondary)
             } else if app.monitoredIDs.count > 1 {
-                switch ble.state {
+                switch ble.displayState {
                 case .near: badge(t("rule_match"), .green)
                 case .away: badge(t("rule_miss"), .orange)
                 case .unknown: badge(t("rule_pending"), .secondary)
@@ -172,7 +177,8 @@ private struct StatusPanel: View {
                 switch model.signal {
                 case .unavailable: badge(t("panel_bluetooth"), .orange)
                 case .unconfigured: badge(t("device_not_set"), .secondary)
-                case .waiting, .undecided: badge(t("panel_waiting"), .secondary)
+                case .waiting: badge(t("panel_waiting"), .secondary)
+                case .undecided: badge(t("panel_undecided"), .secondary)
                 case .lost: badge(t("not_detected"), .orange)
                 case .nearby: badge(t("panel_nearby"), .green)
                 case .away: badge(t("panel_away"), .orange)
@@ -332,10 +338,15 @@ private struct StatusPanel: View {
                                 if let value = ble.reading(for: id) {
                                     Text(verbatim: "\(value) dBm").monospacedDigit().foregroundColor(.secondary)
                                 }
-                                switch ble.state(for: id) {
-                                case .near: badge(t("panel_nearby"), .green)
-                                case .away: badge(ble.reading(for: id) == nil ? t("not_detected") : t("panel_away"), .orange)
-                                case .unknown: badge(t("panel_waiting"), .secondary)
+                                if actionsDisabled {
+                                    badge(t("panel_off"), .secondary)
+                                } else {
+                                    switch ble.displayState(for: id) {
+                                    case .near: badge(t("panel_nearby"), .green)
+                                    case .away: badge(ble.reading(for: id) == nil ? t("not_detected") : t("panel_away"), .orange)
+                                    case .unknown:
+                                        badge(ble.reading(for: id) == nil ? t("panel_waiting") : t("panel_undecided"), .secondary)
+                                    }
                                 }
                             }
                             if custom {

@@ -121,3 +121,10 @@
 "threshold_help" = "调整任一数值后，两个阈值都会单独为这台设备保存。";
 "threshold_disabled" = "在通用设置中关闭的操作，即使设置了自定义阈值也会保持关闭。";
 "threshold_global" = "通用设置";
+
+"lock_failed" = "无法确认 Mac 是否已锁定。请检查屏幕。";
+"password_read_failed" = "无法从钥匙串读取密码。请检查访问权限或重新设置密码。";
+"password_write_failed" = "无法将密码存储到钥匙串。";
+"login_item_failed" = "无法更改登录时启动设置。请在系统设置中检查登录项。";
+"panel_undecided" = "阈值之间";
+"invalid_preferences" = "请检查信号阈值和计时设置。部分已保存的值无效。";

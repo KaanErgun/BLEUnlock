@@ -105,6 +105,7 @@ final class Device {
     let uuid: UUID
     var peripheral: CBPeripheral?
     var scanTimer: Timer?
+    var lastSeen = 0.0
     var manufacture: String?
     var model: String?
     var blName: String?
@@ -181,6 +182,7 @@ do {
     f.clock.advance(5)
     check(ble.state(for: phone.identifier) == .away && ble.presence, "one alternative still satisfies OR")
     check(ble.reading(for: watch.identifier) == -49 && f.events.count == 1, "independent sample windows")
+    f.advertise(watch, -49)
     for _ in 0..<5 { f.advertise(headphones, -91) }
     f.clock.advance(5)
     check(f.events == ["close", "away"], "only the last alternative triggers departure")
@@ -217,10 +219,10 @@ do {
     f.clock.advance(55)
     check(f.events == ["away"], "away to unknown to away cannot repeat a lock")
     f.advertise(b, -40)
-    check(f.ble.presence, "both requirements are now fresh")
+    check(f.ble.presence && !f.ble.canUnlock, "The first device is stale even before its loss timeout")
     f.clock.advance(5)
-    check(f.events == ["away", "close", "lost"] && f.ble.reading(for: b.identifier) == -40,
-          "one timeout does not erase the other device's reading")
+    check(f.events == ["away"] && f.ble.reading(for: b.identifier) == -40,
+          "One timeout does not replay a departure or erase the other device's reading")
 }
 
 do {
@@ -234,13 +236,13 @@ do {
     f.clock.advance(4)
     f.advertise(a, -30)
     f.clock.advance(1)
-    check(f.ble.presence && f.events == ["close"], "average recovered before the lock delay")
+    check(f.ble.presence && f.events == ["close", "close"], "Fresh evidence restores access before the lock delay")
     for _ in 0..<5 { f.advertise(a, -91) }
     f.clock.advance(5)
     f.advertise(a, -65)
     check(f.ble.state == .away, "hysteresis cannot reopen after departure")
     f.clock.advance(60)
-    check(f.events == ["close", "away"], "signal loss after a departure has no duplicate side effect")
+    check(f.events == ["close", "close", "away"], "signal loss after a departure has no duplicate side effect")
     f.advertise(a, -59)
     check(f.ble.reading(for: a.identifier) == -59 && f.ble.presence, "new strong sample starts a fresh window")
 }
@@ -268,7 +270,7 @@ do {
     check(f.manager.cancellations == [a.identifier] && f.manager.isScanning && f.clock.pollingCount == 0,
           "continuous rejections resume scanning")
     f.sample(a, -35)
-    check(!f.ble.presence && f.ble.reading(for: a.identifier) == -65, "a late read cannot reestablish polling")
+    check(!f.ble.presence && f.ble.reading(for: a.identifier) == nil, "a late read cannot reestablish polling")
 }
 
 do {
@@ -322,6 +324,7 @@ do {
     f.ble.startScanning()
     f.advertise(a, -50)
     f.connected(a)
+    f.sample(a, -50)
     f.advertise(other, -45)
     f.connected(other)
     f.sample(other, -80)
@@ -394,7 +397,7 @@ do {
     f.ble.setPassiveMode(true)
     check(f.manager.isScanning && f.clock.pollingCount == 0, "passive mode cancels active polling")
     f.sample(fresh, -90)
-    check(f.ble.reading(for: a.identifier) == -50, "passive mode ignores late reads")
+    check(f.ble.reading(for: a.identifier) == nil && !f.ble.canUnlock, "passive mode ignores late active reads")
     f.ble.setPassiveMode(false)
     f.advertise(fresh, -50)
     check(fresh.state == .connecting, "active mode reconnects after passive scanning")
@@ -413,8 +416,10 @@ do {
     f.ble.unlockRSSI = f.ble.UNLOCK_DISABLED
     f.advertise(a, -70)
     f.connected(a)
+    f.sample(a, -70)
     f.advertise(b, -85)
     f.connected(b)
+    f.sample(b, -85)
     check(f.ble.state(for: a.identifier) == .near, "lock-only mode uses the lock threshold")
     let prior = f.uncertain
     f.ble.unlockRSSI = -60
@@ -500,6 +505,7 @@ do {
           "the same signal can mean near for the watch and away for the phone")
     check(f.ble.state(for: headphones.identifier) == .unknown && f.events.isEmpty,
           "headphones inherit the global hysteresis band")
+    f.advertise(watch, -65) // Keep the required device fresh for the subsequent equality check.
     f.advertise(phone, -45)
     check(f.events == ["close"], "a custom unlock threshold is inclusive")
     f.advertise(headphones, -60)
@@ -522,6 +528,7 @@ do {
     for device in [a, b] {
         f.advertise(device, -55)
         f.connected(device)
+        f.sample(device, -55)
     }
     let settings = [a.identifier.uuidString: DeviceThresholds(lock: -70, unlock: -40)]
     let prior = f.uncertain
@@ -551,8 +558,9 @@ do {
     let f = Fixture(rule, passive: true)
     f.advertise(a, -40)
     f.advertise(b, -40)
-    let prior = f.uncertain
     f.clock.advance(45)
+    let prior = f.uncertain
+    check(!f.ble.canUnlock, "The prior OR readings no longer grant access")
     f.ble.startMonitoring(rule, thresholds: [a.identifier.uuidString: DeviceThresholds(lock: -65, unlock: -35)])
     check(f.ble.presence && f.uncertain == prior && f.events == ["close"],
           "an unchanged OR alternative does not revoke or repeat the arrival")
@@ -588,13 +596,16 @@ do {
     let f = Fixture(rule, thresholds: settings)
     f.advertise(a, -65)
     f.connected(a)
+    f.sample(a, -65)
     f.advertise(b, -55)
     f.connected(b)
+    f.sample(b, -55)
     f.ble.unlockRSSI = -50
     check(f.ble.reading(for: a.identifier) == -65 && f.ble.reading(for: b.identifier) == nil,
           "a numeric global unlock edit only invalidates inherited readings")
     f.sample(b, -50)
     f.ble.lockRSSI = -75
+    f.sample(b, -50)
     check(a.reads == 1 && b.reads == 3 && f.ble.presence && f.events == ["close"],
           "numeric global edits leave custom devices and their active OR decision untouched")
     f.ble.unlockRSSI = f.ble.UNLOCK_DISABLED
@@ -651,6 +662,220 @@ do {
         check(f.ble.rule == nil && f.ble.thresholds.isEmpty && !f.ble.presence && f.events == ["close"],
               "malformed overrides anywhere in the configuration revoke the entire OR rule")
     }
+}
+
+// Lock grace and current unlock authorization must never be interchangeable.
+for requireAll in [true, false] {
+    let a = CBPeripheral(), b = CBPeripheral()
+    let f = Fixture(requireAll ? .all([a.rule, b.rule]) : .any([a.rule, b.rule]))
+    f.advertise(a, -40)
+    f.connected(a)
+    f.sample(a, -40)
+    a.state = .disconnected
+    f.ble.centralManager(f.manager, didDisconnectPeripheral: a, error: nil)
+    check(!f.ble.canUnlock && f.ble.reading(for: a.identifier) == nil, "Disconnect revokes the sample immediately")
+    f.clock.advance(55)
+    f.advertise(b, -40)
+    f.clock.advance(0.5)
+    check(f.ble.canUnlock == !requireAll, "A disconnected device cannot satisfy a new AND arrival")
+    check(f.events == (requireAll ? [] : ["close", "close"]), "Only an eligible OR alternative grants access")
+    f.advertise(a, -65)
+    f.connected(a)
+    check(f.ble.canUnlock == !requireAll, "A band reading cannot restore disconnected evidence")
+    f.sample(a, -60)
+    check(f.ble.canUnlock && f.events == (requireAll ? ["close"] : ["close", "close"]),
+          "Fresh evidence restores permission without replaying an eligible alternative")
+}
+
+do {
+    let a = CBPeripheral(), b = CBPeripheral()
+    let f = Fixture(.all([a.rule, b.rule]), passive: true)
+    f.ble.proximityTimeout = 300
+    f.advertise(a, -40)
+    for _ in 1...120 {
+        f.clock.advance(2)
+        f.advertise(a, -95)
+    }
+    f.advertise(b, -40)
+    check(f.ble.presence && !f.ble.canUnlock && f.ble.displayState == .unknown,
+          "Lock delay grants no new access when a required signal is too weak")
+    check(!f.events.contains("close"), "A late arrival cannot use four minutes of weak samples")
+    f.advertise(a, -60)
+    check(f.ble.canUnlock && f.events.last == "close", "A fresh required device can restore access during lock grace")
+}
+
+do {
+    let a = CBPeripheral()
+    let f = Fixture(a.rule, passive: true)
+    f.advertise(a, -60)
+    f.advertise(a, -80)
+    check(f.ble.canUnlock, "The lock threshold is inclusive for an already eligible device")
+    f.advertise(a, -81)
+    check(!f.ble.canUnlock && f.ble.presence, "A single weak sample revokes authorization without locking")
+    f.advertise(a, -65)
+    check(!f.ble.canUnlock, "Intermediate evidence cannot restore authorization")
+    f.advertise(a, -60)
+    check(f.ble.canUnlock && f.events == ["close", "close"], "A fresh threshold crossing renews authorization")
+    f.clock.advance(10)
+    check(!f.ble.canUnlock && f.ble.reading(for: a.identifier) == nil && f.ble.presence,
+          "Stale evidence cannot unlock or appear on the live meter during signal grace")
+    f.advertise(a, -60)
+    check(f.ble.canUnlock && f.events.last == "close", "Passive mode can restore stale evidence")
+    // Simulate a delayed main-loop callback while a submission is being checked.
+    f.clock.systemUptime += 11
+    check(!f.ble.canUnlock, "Authorization expires even if its timer has not fired")
+}
+
+do {
+    let a = CBPeripheral(), b = CBPeripheral(), c = CBPeripheral()
+    let f = Fixture(.all([a.rule, .any([b.rule, c.rule])]), passive: true)
+    f.advertise(a, -50)
+    f.advertise(b, -50)
+    f.advertise(c, -50)
+    f.advertise(b, -90)
+    check(f.ble.canUnlock && f.events == ["close"], "Fresh OR alternative keeps the whole AND authorized")
+    f.advertise(c, -90)
+    check(!f.ble.canUnlock && f.ble.presence, "No fresh alternative, even though lock grace continues")
+    f.advertise(b, -40)
+    check(f.ble.canUnlock && f.events == ["close", "close"], "One alternative is sufficient after revocation")
+}
+
+do {
+    let a = CBPeripheral(), b = CBPeripheral()
+    let f = Fixture(.any([a.rule, b.rule]), passive: true)
+    for _ in 0..<20 { f.advertise(b, -65); f.clock.advance(5) }
+    check(f.events.isEmpty && f.ble.state == .unknown, "Initial in-band uncertainty still cannot lock")
+    f.advertise(a, -50)
+    for _ in 0..<12 { f.advertise(b, -65); f.clock.advance(5) }
+    check(f.events == ["close", "lost"] && f.ble.state == .away,
+          "An uncertain alternative cannot indefinitely postpone a previously satisfied rule")
+    for _ in 0..<12 { f.advertise(b, -65); f.clock.advance(5) }
+    check(f.events == ["close", "lost"] && f.ble.state == .away, "The timeout is stable and reported once")
+    f.advertise(b, -50)
+    check(f.ble.canUnlock && f.events == ["close", "lost", "close"], "A valid branch recovers after the timeout")
+}
+
+do {
+    let a = CBPeripheral(), b = CBPeripheral()
+    let f = Fixture(.any([a.rule,b.rule]), passive: true)
+    f.ble.signalTimeout = 30
+    f.advertise(a, -50)
+    for _ in 0..<5 { f.advertise(a, -95) }
+    for _ in 0..<5 { f.advertise(b, -65); f.clock.advance(5) }
+    check(f.ble.state == .unknown && f.events == ["close"], "An ambiguous departure waits for its deadline")
+    f.advertise(b, -55)
+    for _ in 0..<10 { f.clock.advance(4); f.advertise(b, -55) }
+    check(f.ble.canUnlock && f.events == ["close","close"], "A valid alternative cancels the old deadline")
+}
+
+do {
+    let a = CBPeripheral()
+    let f = Fixture(a.rule)
+    f.advertise(a, -65)
+    f.connected(a)
+    f.ble.startMonitoring(a.rule, thresholds: [a.identifier.uuidString: DeviceThresholds(lock: -80, unlock: -70)])
+    f.sample(a, -65)
+    check(!f.ble.canUnlock && f.events.isEmpty, "Discard a reply to a poll issued before a threshold edit")
+    f.sample(a, -65)
+    check(f.ble.canUnlock && f.events == ["close"], "A new poll may authorize the edited rule")
+}
+
+do {
+    let a = CBPeripheral(), b = CBPeripheral()
+    let f = Fixture(nil)
+    f.ble.startScanning()
+    f.advertise(a, -40)
+    f.connected(a)
+    f.advertise(b, -40)
+    f.ble.stopScanning()
+    f.ble.setPassiveMode(true)
+    f.ble.startMonitoring(a.rule)
+    f.clock.advance(120)
+    check(Set(f.manager.cancellations) == [a.identifier, b.identifier] && f.manager.cancellations.count == 2,
+          "Entering passive mode drops connected and connecting picker devices exactly once")
+    f.advertise(a, -50)
+    check(f.ble.canUnlock && f.manager.connections.count == 2, "Passive selection needs only a new advertisement")
+}
+
+do {
+    let a = CBPeripheral(), b = CBPeripheral()
+    let f = Fixture(a.rule, passive: true)
+    f.ble.startScanning()
+    f.advertise(a, -50)
+    f.advertise(b, -50)
+    f.advertise(a, -90)
+    check(f.picker == [b.identifier] && f.ble.reading(for: a.identifier) != nil,
+          "The picker threshold does not filter monitored samples")
+    f.ble.thresholdRSSI = -45
+    check(f.picker.isEmpty, "A stricter picker threshold removes existing rows immediately")
+    f.advertise(a, -40)
+    f.ble.unlockRSSI = -45
+    check(f.ble.calibrationReading(for: a.identifier) == nil, "Do not substitute a picker sample after recalibration")
+    f.advertise(b, -40)
+    check(f.ble.calibrationReading(for: b.identifier) == -40, "A new draft device can use the current picker reading")
+    f.clock.advance(10)
+    check(f.ble.calibrationReading(for: b.identifier) == nil && f.picker.isEmpty,
+          "Picker-only measurements expire even with a long signal timeout")
+}
+
+for interruption in ["weak", "stale", "disconnect", "none"] {
+    let a = CBPeripheral(), b = CBPeripheral()
+    let f = Fixture(.any([a.rule, b.rule]), passive: interruption != "disconnect")
+    f.ble.signalTimeout = 30
+    f.advertise(a, -45)
+    switch interruption {
+    case "weak": f.advertise(a, -90)
+    case "stale": f.clock.advance(11)
+    case "disconnect":
+        f.connected(a)
+        a.state = .disconnected
+        f.ble.centralManager(f.manager, didDisconnectPeripheral: a, error: nil)
+        f.ble.setPassiveMode(true)
+    default: break
+    }
+    while f.clock.systemUptime < 29 {
+        f.advertise(a, -65)
+        f.advertise(b, -65)
+        f.clock.advance(1)
+    }
+    check(f.events == ["close"], "Wait until the original ambiguity deadline")
+    f.clock.advance(1)
+    if interruption == "none" {
+        check(f.ble.canUnlock && f.events == ["close"], "Uninterrupted hysteresis remains valid")
+    } else {
+        check(!f.ble.canUnlock && f.ble.state == .away && f.events == ["close", "lost"],
+              "An interrupted match cannot be sustained by intermediate samples: \(interruption)")
+    }
+}
+
+do {
+    let a = CBPeripheral(), b = CBPeripheral(), c = CBPeripheral()
+    let f = Fixture(.any([a.rule, .all([b.rule,c.rule])]), passive: true)
+    f.ble.signalTimeout = 30
+    f.advertise(a, -40)
+    for _ in 0..<5 { f.advertise(a, -95) }
+    for _ in 0..<6 {
+        f.advertise(b, -45)
+        f.advertise(c, -65)
+        f.clock.advance(5)
+    }
+    check(f.events == ["close", "lost"], "Partial AND evidence cannot extend an OR deadline")
+    f.advertise(c, -60)
+    check(f.ble.canUnlock && f.events.last == "close", "A complete nested branch restores permission")
+}
+
+do {
+    let a = CBPeripheral()
+    let f = Fixture(nil)
+    f.ble.startScanning()
+    f.ble.centralManager(f.manager, didDiscover: a, advertisementData: [CBAdvertisementDataLocalNameKey: "Watch"], rssi: -50)
+    f.connected(a)
+    f.clock.advance(15)
+    check(f.picker == [a.identifier] && f.ble.name(for: a.identifier) == "Watch",
+          "A connected picker device retains its name after advertisements stop")
+    check(f.ble.calibrationReading(for: a.identifier) == nil, "The name cannot keep stale dBm on screen")
+    f.clock.advance(45)
+    check(f.picker.isEmpty && f.manager.cancellations.count == 1, "Original picker lifetime still releases the connection")
 }
 
 print("BLESampling: \(checks) checks passed (production monitor, simulated radio and clock)")

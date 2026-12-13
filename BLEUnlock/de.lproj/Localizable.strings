@@ -121,3 +121,10 @@
 "threshold_help" = "Änderst du einen Wert, werden beide Schwellen für dieses Gerät gespeichert.";
 "threshold_disabled" = "Global deaktivierte Aktionen bleiben auch bei eigenen Schwellen ausgeschaltet.";
 "threshold_global" = "Allgemeine Einstellungen";
+
+"lock_failed" = "Die Sperre des Mac konnte nicht bestätigt werden. Prüfe den Bildschirm.";
+"password_read_failed" = "Passwort konnte nicht aus dem Schlüsselbund gelesen werden. Prüfe den Zugriff oder lege das Passwort erneut fest.";
+"password_write_failed" = "Das Passwort konnte nicht im Schlüsselbund gespeichert werden.";
+"login_item_failed" = "Start bei Anmeldung konnte nicht geändert werden. Prüfe die Anmeldeobjekte in den Systemeinstellungen.";
+"panel_undecided" = "Dazwischen";
+"invalid_preferences" = "Prüfe die Signalschwellen und Zeitangaben. Einige gespeicherte Werte sind ungültig.";

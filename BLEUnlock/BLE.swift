@@ -36,6 +36,7 @@ class Device: NSObject {
     var advData: Data?
     var rssi: Int = 0
     var scanTimer: Timer?
+    var lastSeen = 0.0
     var macAddr: String?
     var blName: String?
     
@@ -131,6 +132,27 @@ private final class DeviceMonitor {
     var activeModeTimer: Timer?
     var connectionTimer: Timer?
     var lastReadAt = 0.0
+    var readPending = false
+    var discardRead = false
+    var measuredAt: TimeInterval?
+    var eligible = false
+    var freshnessTimer: Timer?
+
+    // A late callback or a stalled run loop must not extend the active read budget.
+    static let freshness: TimeInterval = 10
+
+    func isFresh(at now: TimeInterval) -> Bool {
+        guard let time = measuredAt, now >= time, now - time < Self.freshness else { return false }
+        return activeModeTimer == nil || peripheral?.state == .connected
+    }
+
+    func revokeEvidence() {
+        measuredAt = nil
+        samples.removeAll()
+        eligible = false
+        freshnessTimer?.invalidate()
+        freshnessTimer = nil
+    }
 
     init(_ id: UUID) { self.id = id }
 
@@ -144,11 +166,14 @@ private final class DeviceMonitor {
         connectionTimer?.invalidate()
         connectionTimer = nil
         lastReadAt = 0
+        readPending = false
+        discardRead = false
+        revokeEvidence()
         peripheral = nil
     }
 
     func clearMeasurements() {
-        samples.removeAll()
+        revokeEvidence()
         proximityTimer?.invalidate()
         proximityTimer = nil
     }
@@ -170,7 +195,23 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private(set) var rule: DeviceRule?
     private(set) var thresholds: [String: DeviceThresholds] = [:]
     private(set) var state: ProximityState = .unknown
+    // Keep the lock grace period independent from eligibility to wake or unlock.
     var presence: Bool { state == .near }
+    var canUnlock: Bool { unlockRSSI != UNLOCK_DISABLED && currentMatch != nil }
+    var displayState: ProximityState { presence && currentMatch == nil ? .unknown : state }
+    private var reportedMatch = false
+    private var lastMatchAt: TimeInterval?
+    private var uncertaintyTimer: Timer?
+
+    private var currentMatch: TimeInterval? {
+        guard !suspended, centralMgr.state == .poweredOn, let rule = rule else { return nil }
+        let now = ProcessInfo.processInfo.systemUptime
+        var times: [String: Double] = [:]
+        for monitor in monitors.values where monitor.eligible && monitor.isFresh(at: now) {
+            times[monitor.id.uuidString] = monitor.measuredAt
+        }
+        return rule.latestMatch(times)
+    }
     private var monitors: [UUID: DeviceMonitor] = [:]
     private var suspended = false
     private(set) var lastDecision: ProximityState = .unknown
@@ -197,9 +238,31 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
     var powerWarn = true
     private(set) var passiveMode = false
-    var thresholdRSSI = -70
+    var thresholdRSSI = -70 {
+        didSet {
+            for device in devices.values.filter({ $0.rssi < thresholdRSSI }) { removeFromPicker(device) }
+        }
+    }
 
-    func reading(for id: UUID) -> Int? { monitors[id]?.reading }
+    func reading(for id: UUID) -> Int? {
+        guard let monitor = monitors[id], monitor.isFresh(at: ProcessInfo.processInfo.systemUptime) else { return nil }
+        return monitor.reading
+    }
+
+    func calibrationReading(for id: UUID) -> Int? {
+        // Picker advertisements must not bring back a revoked monitor measurement.
+        if monitors[id] != nil { return reading(for: id) }
+        guard let device = devices[id],
+              ProcessInfo.processInfo.systemUptime - device.lastSeen < DeviceMonitor.freshness else { return nil }
+        return device.rssi
+    }
+
+    func displayState(for id: UUID) -> ProximityState {
+        guard let monitor = monitors[id] else { return .unknown }
+        if monitor.state == .near && (!monitor.eligible || reading(for: id) == nil) { return .unknown }
+        return monitor.state
+    }
+
     func state(for id: UUID) -> ProximityState { monitors[id]?.state ?? .unknown }
     func isActive(for id: UUID) -> Bool { monitors[id]?.activeModeTimer != nil }
 
@@ -247,10 +310,17 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         guard mode != passiveMode else { return }
         passiveMode = mode
         if mode {
+            // A picker-only connection can suppress advertisements after the picker closes.
+            for device in devices.values {
+                if let peripheral = device.peripheral, monitors[device.uuid]?.peripheral !== peripheral,
+                   centralMgr.state == .poweredOn, peripheral.state == .connected || peripheral.state == .connecting {
+                    centralMgr.cancelPeripheralConnection(peripheral)
+                }
+            }
             for monitor in monitors.values { disconnect(monitor) }
         }
         updateScanning()
-        delegate?.readingsChanged()
+        publish("lost")
     }
 
     func startMonitoring(_ newRule: DeviceRule?, thresholds: [String: DeviceThresholds] = [:]) {
@@ -293,6 +363,10 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         monitors.removeAll()
         state = .unknown
         lastDecision = .unknown
+        reportedMatch = false
+        lastMatchAt = nil
+        uncertaintyTimer?.invalidate()
+        uncertaintyTimer = nil
         if !suspended, let rule = rule {
             for id in rule.identifiers.compactMap(UUID.init(uuidString:)) {
                 let monitor = DeviceMonitor(id)
@@ -327,13 +401,18 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             monitor.clearMeasurements()
             resetSignalTimer(monitor)
         }
-        state = evaluatedState()
-        if state == .unknown { delegate?.presenceUncertain() }
-        delegate?.readingsChanged()
+        if lastMatchAt != nil { lastMatchAt = ProcessInfo.processInfo.systemUptime }
+        uncertaintyTimer?.invalidate()
+        uncertaintyTimer = nil
+        publish("lost", edited: true)
         guard centralMgr.state == .poweredOn else { return }
         for monitor in affected where monitor.activeModeTimer != nil {
-            if let peripheral = monitor.peripheral, peripheral.state == .connected {
-                peripheral.readRSSI()
+            // CoreBluetooth supplies no request identifier. Drain the outstanding
+            // reply before issuing the first read under the new thresholds.
+            if monitor.readPending {
+                monitor.discardRead = true
+            } else {
+                requestReading(for: monitor)
             }
         }
     }
@@ -345,27 +424,55 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         return rule.evaluate(states)
     }
 
-    private func publish(_ reason: String) {
+    private func departureState() -> ProximityState {
         let next = evaluatedState()
-        let previous = state
-        state = next
+        // An OR branch can advertise indefinitely between the two thresholds.
+        // Only bound uncertainty after a complete match, never at startup.
+        guard next == .unknown, lockRSSI != LOCK_DISABLED, rule?.hasAlternatives == true,
+              let matchedAt = lastMatchAt else {
+            uncertaintyTimer?.invalidate()
+            uncertaintyTimer = nil
+            if next == .away { lastMatchAt = nil }
+            return next
+        }
+        let remaining = signalTimeout - (ProcessInfo.processInfo.systemUptime - matchedAt)
+        guard remaining > 0 else { return .away }
+        if uncertaintyTimer == nil {
+            let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] timer in
+                guard let self = self, self.uncertaintyTimer === timer else { return }
+                self.uncertaintyTimer = nil
+                self.publish("lost")
+            }
+            uncertaintyTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        return .unknown
+    }
+
+    private func publish(_ reason: String, edited: Bool = false) {
+        let previousMatch = reportedMatch
+        let match = currentMatch
+        reportedMatch = match != nil
+        if let match = match { lastMatchAt = match }
+        state = departureState()
         delegate?.readingsChanged()
-        guard next != previous else { return }
-        if next == .unknown {
-            delegate?.presenceUncertain()
-            return
-        }
-        // A temporary unknown branch must not repeat the same departure.
-        if next == .away && lastDecision == .away { return }
-        lastDecision = next
-        if presence {
+        if state == .away {
+            guard lastDecision != .away else { return }
+            lastDecision = .away
+            let lost = reason == "lost" || evaluatedState() == .unknown
+            if lost {
+                bleLogger.info("presence present=false reason=lost")
+            } else {
+                bleLogger.info("presence present=false reason=away")
+            }
+            delegate?.updatePresence(presence: false, reason: lost ? "lost" : "away")
+        } else if reportedMatch && !previousMatch {
+            lastDecision = .near
             bleLogger.info("presence present=true reason=close")
-        } else if reason == "lost" {
-            bleLogger.info("presence present=false reason=lost")
-        } else {
-            bleLogger.info("presence present=false reason=away")
+            delegate?.updatePresence(presence: true, reason: "close")
+        } else if (previousMatch && !reportedMatch) || (edited && state == .unknown) {
+            delegate?.presenceUncertain()
         }
-        delegate?.updatePresence(presence: presence, reason: reason)
     }
 
     private func resetSignalTimer(_ monitor: DeviceMonitor) {
@@ -396,10 +503,34 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func record(_ rssi: Int, for monitor: DeviceMonitor) {
         bleLogger.debug("rssi_sample rssi=\(rssi)")
         let limits = effectiveThresholds(for: monitor.id)
-        if let limits = limits, monitor.state != .near && rssi >= limits.unlock {
-            monitor.state = .near
-            monitor.clearMeasurements()
+        let now = ProcessInfo.processInfo.systemUptime
+        if !monitor.isFresh(at: now) {
+            // A callback can beat its overdue timer after the main loop stalls.
+            if reportedMatch && currentMatch == nil { publish("lost") }
+            monitor.eligible = false
         }
+        if let limits = limits {
+            if rssi >= limits.unlock {
+                if monitor.state != .near { monitor.clearMeasurements() }
+                monitor.state = .near
+                monitor.eligible = true
+            } else if rssi < limits.lock {
+                monitor.eligible = false
+            } else if !monitor.eligible && monitor.state == .near {
+                // The hysteresis band can maintain uninterrupted proximity,
+                // but it cannot restore a match revoked by loss or weakness.
+                monitor.state = .unknown
+            }
+        }
+        monitor.measuredAt = now
+        monitor.freshnessTimer?.invalidate()
+        let expiry = Timer(timeInterval: DeviceMonitor.freshness, repeats: false) { [weak self, weak monitor] timer in
+            guard let self = self, let monitor = monitor, monitor.freshnessTimer === timer else { return }
+            monitor.revokeEvidence()
+            self.publish("lost")
+        }
+        monitor.freshnessTimer = expiry
+        RunLoop.main.add(expiry, forMode: .common)
         if monitor.samples.count >= 5 { monitor.samples.removeFirst() }
         monitor.samples.append(rssi)
         // An initial value in the hysteresis band authorizes neither action.
@@ -412,6 +543,7 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 guard let self = self, let monitor = monitor, monitor.proximityTimer === timer else { return }
                 monitor.proximityTimer = nil
                 monitor.state = .away
+                monitor.eligible = false
                 self.publish("away")
             }
             monitor.proximityTimer = timer
@@ -452,17 +584,27 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         device.scanTimer?.invalidate()
         device.scanTimer = nil
         devices.removeValue(forKey: device.uuid)
-        if monitors[device.uuid] == nil, let peripheral = device.peripheral, centralMgr.state == .poweredOn {
+        if !passiveMode, monitors[device.uuid] == nil, let peripheral = device.peripheral,
+           centralMgr.state == .poweredOn, peripheral.state == .connected || peripheral.state == .connecting {
             centralMgr.cancelPeripheralConnection(peripheral)
         }
         delegate?.removeDevice(device: device)
     }
 
-    private func resetScanTimer(device: Device) {
+    private func resetScanTimer(device: Device, retainingName: Bool = false) {
         device.scanTimer?.invalidate()
-        let timer = Timer(timeInterval: signalTimeout, repeats: false) { [weak self, weak device] timer in
-            guard let device = device, device.scanTimer === timer else { return }
-            self?.removeFromPicker(device)
+        let age = DeviceMonitor.freshness
+        let delay = retainingName ? signalTimeout - age : min(signalTimeout, age)
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self, weak device] timer in
+            guard let self = self, let device = device, device.scanTimer === timer else { return }
+            // Connected devices may stop advertising. Keep the picker name until
+            // its original deadline, while hiding the expired calibration value.
+            if !retainingName && device.peripheral?.state == .connected && self.signalTimeout > age {
+                self.resetScanTimer(device: device, retainingName: true)
+                self.delegate?.updateDevice(device: device)
+            } else {
+                self.removeFromPicker(device)
+            }
         }
         device.scanTimer = timer
         RunLoop.main.add(timer, forMode: .common)
@@ -486,9 +628,16 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             bleLogger.error("connection_timeout")
             self.disconnect(monitor)
             self.updateScanning()
+            self.publish("lost")
         }
         monitor.connectionTimer = timer
         RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func requestReading(for monitor: DeviceMonitor) {
+        guard !monitor.readPending, let peripheral = monitor.peripheral, peripheral.state == .connected else { return }
+        monitor.readPending = true
+        peripheral.readRSSI()
     }
 
     private func startActiveRSSIPolling(_ peripheral: CBPeripheral, for monitor: DeviceMonitor) {
@@ -502,26 +651,26 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self, weak monitor] timer in
             guard let self = self, let monitor = monitor, monitor.activeModeTimer === timer,
                   let peripheral = monitor.peripheral else { return }
-            if ProcessInfo.processInfo.systemUptime > max(monitor.lastReadAt, startedAt) + 10 {
+            if ProcessInfo.processInfo.systemUptime > max(monitor.lastReadAt, startedAt) + DeviceMonitor.freshness {
                 bleLogger.info("mode_changed reason=read_timeout")
                 self.disconnect(monitor)
                 self.updateScanning()
-                self.delegate?.readingsChanged()
+                self.publish("lost")
             } else if peripheral.state == .connected {
-                peripheral.readRSSI()
+                self.requestReading(for: monitor)
             } else {
-                monitor.activeModeTimer?.invalidate()
-                monitor.activeModeTimer = nil
+                monitor.clearConnection()
+                monitor.peripheral = peripheral
                 self.updateScanning()
                 self.connect(peripheral, for: monitor)
-                self.delegate?.readingsChanged()
+                self.publish("lost")
             }
         }
         monitor.activeModeTimer = timer
         RunLoop.main.add(timer, forMode: .common)
         updateScanning()
         delegate?.readingsChanged()
-        peripheral.readRSSI()
+        requestReading(for: monitor)
     }
 
     // MARK: - CBCentralManagerDelegate
@@ -537,7 +686,7 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
         let id = peripheral.identifier
         if let monitor = monitors[id], monitor.activeModeTimer == nil,
-           monitor.peripheral == nil || monitor.peripheral === peripheral {
+           passiveMode || monitor.peripheral == nil || monitor.peripheral === peripheral {
             monitor.peripheral = peripheral
             record(rssi, for: monitor)
             if !passiveMode { connect(peripheral, for: monitor) }
@@ -546,13 +695,19 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         guard scanMode else { return }
         if let uuids = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID],
            uuids.contains(ExposureNotification) { return }
+        guard rssi >= thresholdRSSI else {
+            if let device = devices[id] { removeFromPicker(device) }
+            return
+        }
         if let device = devices[id] {
+            device.lastSeen = ProcessInfo.processInfo.systemUptime
             device.rssi = rssi
             delegate?.updateDevice(device: device)
             resetScanTimer(device: device)
-        } else if rssi >= thresholdRSSI {
+        } else {
             let device = Device(uuid: id)
             device.peripheral = peripheral
+            device.lastSeen = ProcessInfo.processInfo.systemUptime
             device.rssi = rssi
             device.blName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
             device.advData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
@@ -594,7 +749,7 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
               peripheral.state == .disconnected else { return }
         monitor.clearConnection()
         updateScanning()
-        delegate?.readingsChanged()
+        publish("lost")
     }
 
     // MARK: - CBPeripheralDelegate
@@ -603,6 +758,12 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         guard !suspended, !passiveMode, centralMgr.state == .poweredOn,
               let monitor = monitors[peripheral.identifier], monitor.peripheral === peripheral,
               monitor.activeModeTimer != nil, peripheral.state == .connected else { return }
+        monitor.readPending = false
+        if monitor.discardRead {
+            monitor.discardRead = false
+            requestReading(for: monitor)
+            return
+        }
         guard let rssi = acceptedRSSI(raw: RSSI.intValue, error: error) else {
             bleLogger.debug("rssi_rejected source=read")
             return

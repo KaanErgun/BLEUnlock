@@ -57,7 +57,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     var zoneDisplayActive = false
     var zoneIdleTimer: Timer?
     var zoneSleepRequested = false
-    var zoneAttempted = false
+    var attemptedUnlock = false
+    var credentialTimeout: Timer?
+    var readingCredential: Bool { credentialTimeout != nil }
+    var waitingBLEArrival = false
+    var lockCycleActive = false
+    var pendingLock: Timer?
+    var pendingLockReason: String?
+    var unlockVerification: Timer?
+    let credentialQueue = DispatchQueue(label: "BLEUnlock.Keychain", qos: .userInitiated)
     var zoneWakeRequested = false
     var sessionInactive = false
     var systemWakeTimer: Timer?
@@ -67,7 +75,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     var wakeTimer: Timer?
     var wakeAttempts = 0
     var manualLock = false
-    var unlockedAt = 0.0
     var inScreensaver = false
     var lastRSSI: Int? = nil
 
@@ -132,7 +139,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         } else {
             desc = device.description
         }
-        return String(format: "%@ (%d dBm)", desc, device.rssi)
+        guard let rssi = ble.calibrationReading(for: device.uuid) else { return desc }
+        return String(format: "%@ (%d dBm)", desc, rssi)
     }
     
     func newDevice(device: Device) {
@@ -175,11 +183,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         // The radio can return to away via unknown without a second departure event.
         if deferredDeparture != nil { resolveDeferredDeparture() }
         let ids = monitoredIDs
-        var iconOn = ble.presence
+        var iconOn = ble.displayState == .near
         if invalidRule {
             monitorMenuItem?.title = t("rule_invalid")
         } else if ids.count > 1 {
-            switch ble.state {
+            switch ble.displayState {
             case .near: monitorMenuItem?.title = t("rule_match")
             case .away: monitorMenuItem?.title = t("rule_miss")
             case .unknown: monitorMenuItem?.title = t("rule_pending")
@@ -192,7 +200,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 monitorMenuItem?.title = "\(reading) dBm · \(mode)"
                 iconOn = true
             } else {
-                monitorMenuItem?.title = ble.state == .unknown ? t("panel_waiting") : t("not_detected")
+                monitorMenuItem?.title = ble.displayState == .away ? t("not_detected") : t("panel_waiting")
             }
         } else {
             monitorMenuItem?.title = t("device_not_set")
@@ -236,7 +244,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func userNotificationCenter(_ center: NSUserNotificationCenter,
                                 didActivate notification: NSUserNotification) {
-        if notification != userNotification {
+        if notification.identifier == "update" {
             NSWorkspace.shared.open(URL(string: "https://github.com/KaanErgun/BLEUnlock/releases")!)
             NSUserNotificationCenter.default.removeDeliveredNotification(notification)
         }
@@ -255,11 +263,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         try? process.run()
     }
 
+    func reportFailure(_ message: String) {
+        let notification = NSUserNotification()
+        notification.title = "BLEUnlock"
+        notification.informativeText = message
+        NSUserNotificationCenter.default.deliver(notification)
+    }
+
     func pauseNowPlaying() {
         guard prefs.bool(forKey: "pauseItunes") else { return }
         MRMediaRemoteGetNowPlayingApplicationIsPlaying(
             DispatchQueue.main,
             { (playing) in
+                guard self.lockCycleActive, self.isCurrentConsoleSession(), self.isScreenLocked() else { return }
                 self.nowPlayingWasPlaying = playing
                 if self.nowPlayingWasPlaying {
                     lockLogger.info("media_pause_requested")
@@ -274,25 +290,69 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         if nowPlayingWasPlaying {
             unlockLogger.info("media_play_requested")
             Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false, block: { _ in
+                guard !self.lockCycleActive, self.isCurrentConsoleSession(), !self.isScreenLocked() else { return }
                 MRMediaRemoteSendCommand(MRCommandPlay, nil)
                 self.nowPlayingWasPlaying = false
             })
         }
     }
 
-    func lockOrSaveScreen() {
+    func lockOrSaveScreen() -> Bool {
         lockLogger.info("lock_requested")
         if prefs.bool(forKey: "screensaver") {
-            NSWorkspace.shared.launchApplication("ScreenSaverEngine")
-        } else {
-            if SACLockScreenImmediate() != 0 {
-                lockLogger.error("lock_failed")
+            return NSWorkspace.shared.launchApplication("ScreenSaverEngine")
+        }
+        return SACLockScreenImmediate() == 0
+    }
+
+    func cancelLockRequest() {
+        pendingLock?.invalidate()
+        pendingLock = nil
+        pendingLockReason = nil
+    }
+
+    func failLockRequest() {
+        cancelLockRequest()
+        manualLock = false
+        lockLogger.error("lock_failed")
+        reportFailure(t("lock_failed"))
+    }
+
+    func requestLock(_ reason: String?) {
+        guard pendingLock == nil, !sessionInactive, !systemSleep,
+              isCurrentConsoleSession(), !isScreenLocked() else { return }
+        manualLock = reason == nil
+        pendingLockReason = reason
+        let timer = Timer(timeInterval: 5, repeats: false) { [weak self] timer in
+            guard let self = self, self.pendingLock === timer else { return }
+            guard !self.sessionInactive, !self.systemSleep, self.isCurrentConsoleSession() else {
+                self.cancelLockRequest()
+                return
             }
-            if prefs.bool(forKey: "sleepDisplay") {
+            if self.isScreenLocked() { self.confirmLock() } else { self.failLockRequest() }
+        }
+        pendingLock = timer
+        RunLoop.main.add(timer, forMode: .common)
+        if !lockOrSaveScreen(), pendingLock === timer { failLockRequest() }
+    }
+
+    func confirmLock() {
+        lockCycleActive = true
+        deferredDeparture = nil
+        if pendingLock != nil {
+            let reason = pendingLockReason
+            cancelLockRequest()
+            pauseNowPlaying()
+            if let reason = reason {
+                notifyUser(reason)
+                runScript(reason)
+            }
+            if !prefs.bool(forKey: "screensaver") && prefs.bool(forKey: "sleepDisplay") {
                 lockLogger.info("display_sleep_requested")
                 sleepDisplay()
             }
         }
+        attemptZoneUnlock(refresh: true)
     }
 
     func cancelWakeAttempts() {
@@ -304,14 +364,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func startWakeAttempts() {
         cancelWakeAttempts()
-        guard displaySleep && !systemSleep && !manualLock && ble.presence &&
+        guard isCurrentConsoleSession() && !sessionInactive && displaySleep && !systemSleep && !manualLock && ble.canUnlock &&
             (!safeZone.suppressesLock || safeZone.keepsDisplayAwake) &&
             ble.unlockRSSI != ble.UNLOCK_DISABLED && prefs.bool(forKey: "wakeOnProximity") else { return }
         requestDisplayWake()
         // Bound the user-activity assertion: one immediate request and two retries.
         let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             guard let self = self else { return }
-            guard self.displaySleep && !self.systemSleep && !self.manualLock && self.ble.presence &&
+            guard self.isCurrentConsoleSession() && !self.sessionInactive && self.displaySleep &&
+                !self.systemSleep && !self.manualLock && self.ble.canUnlock &&
                 (!self.safeZone.suppressesLock || self.safeZone.keepsDisplayAwake) &&
                 self.ble.unlockRSSI != self.ble.UNLOCK_DISABLED && self.prefs.bool(forKey: "wakeOnProximity") else {
                 self.cancelWakeAttempts()
@@ -334,20 +395,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
     }
 
-    func performAutomaticLock(_ reason: String) {
-        pauseNowPlaying()
-        lockOrSaveScreen()
-        notifyUser(reason)
-        runScript(reason)
-    }
-
     func handleDeparture(_ reason: String) {
         deferredDeparture = nil
-        guard !systemSleep, !sessionInactive, ble.lockRSSI != ble.LOCK_DISABLED, !isScreenLocked() else { return }
+        guard !systemSleep, !sessionInactive, isCurrentConsoleSession(), ble.lockRSSI != ble.LOCK_DISABLED, !isScreenLocked() else { return }
         if safeZone.suppressesLock {
             deferredDeparture = reason
         } else {
-            performAutomaticLock(reason)
+            requestLock(reason)
         }
     }
 
@@ -420,11 +474,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     // Called on lock, wake and new fixes. Only an external event may ask for a
     // measurement, since Core Location can report a denial synchronously.
     func attemptZoneUnlock(refresh: Bool) {
-        guard !sessionInactive, !systemSleep, !zoneAttempted, !invalidRule,
+        guard !sessionInactive, !systemSleep, !attemptedUnlock, !readingCredential, !invalidRule,
+              isCurrentConsoleSession(),
               ble.unlockRSSI != ble.UNLOCK_DISABLED, !prefs.bool(forKey: "wakeWithoutUnlocking") else { return }
         // Without the display opt-in, wait for a real wake before requesting a new fix.
         guard !shouldPreserveScreensaver(), !displaySleep || safeZone.keepsDisplayAwake else { return }
-        guard zoneUnlockAllowed() else {
+        guard zoneUnlockAllowed(), safeZone.canUnlockHere(after: 0.5) else {
             if refresh { safeZone.refreshForUnlock() }
             return
         }
@@ -438,7 +493,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
         // A verified fix can replace a queued BLE attempt, never an active submission.
         if !pendingUsesZone {
+            let queuedBLE = pendingUnlock != nil
             cancelWakeAttempts()
+            waitingBLEArrival = queuedBLE
             tryUnlockScreen(usingZone: true)
         }
     }
@@ -463,7 +520,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             attemptZoneUnlock(refresh: false)
         } else {
             zoneWakeRequested = false
-            if pendingUsesZone { cancelPendingUnlock() }
+            if pendingUsesZone { abandonZoneAttempt() }
         }
         // A return to away through unknown does not emit a second departure.
         let departed = ble.state == .away || (ble.state == .unknown && ble.lastDecision == .away)
@@ -487,12 +544,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func updatePresence(presence: Bool, reason: String) {
         panelChanged?()
-        guard !sessionInactive else { return }
-        if pendingUsesZone || (presence && zoneAttempted && safeZone.keepsUnlocked) {
+        guard !sessionInactive, !systemSleep, isCurrentConsoleSession() else { return }
+        if pendingUsesZone {
+            waitingBLEArrival = presence
             if presence { deferredDeparture = nil }
             return
         }
         if presence {
+            guard !attemptedUnlock else { return }
             deferredDeparture = nil
             if ble.unlockRSSI != ble.UNLOCK_DISABLED {
                 if let un = userNotification {
@@ -504,13 +563,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             }
         } else {
             cancelWakeAttempts()
+            // Only a real departure can rearm BLE on a still-locked screen.
+            if !safeZone.keepsUnlocked { attemptedUnlock = false }
             handleDeparture(reason)
             manualLock = false
         }
     }
 
     func fakeKeyStrokes(_ string: String, timer: Timer) -> Bool {
-        guard let src = CGEventSource(stateID: .hidSystemState) else { return false }
+        guard !string.isEmpty, let src = CGEventSource(stateID: .hidSystemState) else { return false }
         // Keep the existing limit of 20 UTF-16 code units per event.
         for chunk in chunksUTF16(string) {
             guard let pressEvent = CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: true),
@@ -523,7 +584,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             pressEvent.post(tap: .cghidEventTap)
             releaseEvent.post(tap: .cghidEventTap)
         }
-        
+
         // Return key
         guard let pressReturn = CGEvent(keyboardEventSource: src, virtualKey: 52, keyDown: true),
               let releaseReturn = CGEvent(keyboardEventSource: src, virtualKey: 52, keyDown: false),
@@ -546,23 +607,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         pendingUnlock?.invalidate()
         pendingUnlock = nil
         pendingUsesZone = false
+        waitingBLEArrival = false
+        credentialTimeout?.invalidate()
+        credentialTimeout = nil
+    }
+
+    func abandonZoneAttempt() {
+        let retryBLE = waitingBLEArrival && !readingCredential && !attemptedUnlock
+        cancelPendingUnlock()
+        if retryBLE && ble.canUnlock { tryUnlockScreen() }
     }
 
     func canSubmitUnlock(_ timer: Timer) -> Bool {
         guard pendingUnlock === timer, !systemSleep, !displaySleep, !sessionInactive,
-              !shouldPreserveScreensaver(), isCurrentConsoleSession() else { return false }
+              !shouldPreserveScreensaver(), !invalidRule, isCurrentConsoleSession(),
+              CGPreflightPostEventAccess() else { return false }
         // Never substitute one authorization source for another during Keychain access.
         if pendingUsesZone { return zoneUnlockAllowed() && isScreenLocked() }
-        return !manualLock && ble.presence && ble.unlockRSSI != ble.UNLOCK_DISABLED &&
+        return !manualLock && ble.canUnlock && ble.unlockRSSI != ble.UNLOCK_DISABLED &&
             !prefs.bool(forKey: "wakeWithoutUnlocking") && isScreenLocked()
     }
 
     func tryUnlockScreen(usingZone: Bool = false) {
-        guard !sessionInactive, !shouldPreserveScreensaver(),
-              !zoneAttempted || (!usingZone && !safeZone.keepsUnlocked),
+        guard !sessionInactive, !invalidRule, !shouldPreserveScreensaver(), isCurrentConsoleSession(),
+              !attemptedUnlock, pendingUnlock == nil,
               !usingZone || zoneUnlockAllowed() else { return }
         let skipReason = shouldAttemptUnlock(
-            manualLock: manualLock && !usingZone, presence: usingZone || ble.presence,
+            manualLock: manualLock && !usingZone, presence: usingZone || ble.canUnlock,
             unlockEnabled: ble.unlockRSSI != ble.UNLOCK_DISABLED,
             systemSleep: systemSleep, displaySleep: displaySleep,
             wakeWithoutUnlocking: prefs.bool(forKey: "wakeWithoutUnlocking"))
@@ -572,6 +643,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             return
         }
 
+        guard isScreenLocked(), CGPreflightPostEventAccess() else { return }
+        lockCycleActive = true
         if inScreensaver {
             // In screensaver, make sure Login panel is displayed
             let src = CGEventSource(stateID: .hidSystemState)
@@ -585,7 +658,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             return
         }
 
-        guard pendingUnlock == nil, isScreenLocked() else { return }
         unlockLogger.info("unlock_attempt")
         scheduleUnlock(usingZone: usingZone)
     }
@@ -593,35 +665,77 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     func scheduleUnlock(usingZone: Bool = false) {
         pendingUsesZone = usingZone
         pendingUnlock = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] timer in
-            guard let self = self else { return }
-            defer { if self.pendingUnlock === timer { self.cancelPendingUnlock() } }
-            guard self.canSubmitUnlock(timer) else { return }
-            // Share the per-lock limit with BLE so a later fix cannot retry a password.
-            self.zoneAttempted = true
-            guard let password = self.fetchPassword(warn: true) else {
-                unlockLogger.error("unlock_skipped reason=password_unavailable")
-                return
-            }
-
-            // Keychain may have run a nested event loop while presence changed.
-            guard self.canSubmitUnlock(timer), self.fakeKeyStrokes(password, timer: timer) else {
-                unlockLogger.info("unlock_skipped reason=typing_aborted")
-                return
-            }
-            self.unlockedAt = Date().timeIntervalSince1970
-            unlockLogger.info("password_typed")
-            Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { [weak self] _ in
-                guard let self = self else { return }
-                if self.isScreenLocked() {
-                    unlockLogger.info("unlock_still_locked")
+            guard let self = self, self.pendingUnlock === timer else { return }
+            guard self.canSubmitUnlock(timer) else {
+                if self.pendingUsesZone {
+                    let expired = !self.safeZone.canUnlockHere
+                    self.abandonZoneAttempt()
+                    if expired && self.pendingUnlock == nil { self.attemptZoneUnlock(refresh: true) }
+                } else {
+                    self.cancelPendingUnlock()
                 }
+                return
             }
-            self.playNowPlaying()
-            self.runScript("unlocked")
+            let timeout = Timer(timeInterval: 5, repeats: false) { [weak self] timeout in
+                guard let self = self, self.credentialTimeout === timeout else { return }
+                self.cancelPendingUnlock()
+                self.attemptedUnlock = true
+                unlockLogger.error("unlock_skipped reason=credential_timeout")
+                self.reportFailure(t("password_read_failed"))
+            }
+            self.credentialTimeout = timeout
+            RunLoop.main.add(timeout, forMode: .common)
+            let started = ProcessInfo.processInfo.systemUptime
+            self.readPassword { [weak self] password in
+                guard let self = self, self.pendingUnlock === timer else { return }
+                defer { self.cancelPendingUnlock() }
+                guard ProcessInfo.processInfo.systemUptime - started < 5 else {
+                    self.attemptedUnlock = true
+                    self.reportFailure(t("password_read_failed"))
+                    return
+                }
+                guard self.canSubmitUnlock(timer) else { return }
+                // A cancelled lookup sends nothing. Once typing starts, do not retry on wake.
+                self.attemptedUnlock = true
+                guard let password = password, !password.isEmpty else {
+                    unlockLogger.error("unlock_skipped reason=password_unavailable")
+                    self.reportFailure(t("password_read_failed"))
+                    return
+                }
+                guard self.fakeKeyStrokes(password, timer: timer) else {
+                    unlockLogger.info("unlock_skipped reason=typing_aborted")
+                    return
+                }
+                unlockLogger.info("password_typed")
+                self.awaitUnlockConfirmation()
+            }
         }
     }
 
+    func awaitUnlockConfirmation() {
+        unlockVerification?.invalidate()
+        let timer = Timer(timeInterval: 2, repeats: false) { [weak self] timer in
+            guard let self = self, self.unlockVerification === timer else { return }
+            if !self.sessionInactive && !self.systemSleep && self.isCurrentConsoleSession() &&
+                !self.isScreenLocked() {
+                self.confirmUnlock()
+            } else {
+                self.unlockVerification = nil
+                unlockLogger.info("unlock_still_locked")
+            }
+        }
+        unlockVerification = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    func cancelVerification() {
+        cancelLockRequest()
+        unlockVerification?.invalidate()
+        unlockVerification = nil
+    }
+
     @objc func onDisplayWake() {
+        if !displaySleep && pendingUnlock != nil { return }
         lockLogger.info("display_wake")
         displaySleep = false
         zoneSleepRequested = false
@@ -652,8 +766,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             NSApp.setActivationPolicy(.accessory) // Hide Dock icon again
             self.systemSleep = false
             if !self.sessionInactive {
-                self.safeZone.resume()
-                self.ble.resumeMonitoring()
+                self.resumeSessionMonitoring()
             }
         })
     }
@@ -661,6 +774,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onSystemSleep() {
         lockLogger.info("system_sleep")
         systemSleep = true
+        cancelVerification()
         systemWakeTimer?.invalidate()
         cancelWakeAttempts()
         deferredDeparture = nil
@@ -674,6 +788,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     @objc func sessionResigned() {
         sessionInactive = true
+        cancelVerification()
         deferredDeparture = nil
         cancelWakeAttempts()
         safeZone.suspend()
@@ -682,36 +797,50 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     @objc func sessionActivated() {
         sessionInactive = false
-        if !systemSleep {
-            safeZone.resume()
-            ble.resumeMonitoring()
+        if !systemSleep { resumeSessionMonitoring() }
+    }
+
+    func resumeSessionMonitoring() {
+        // An unlock notification may have arrived while this session was inactive.
+        if isCurrentConsoleSession() && !isScreenLocked() {
+            lockCycleActive = false
+            manualLock = false
+            attemptedUnlock = false
+            zoneWakeRequested = false
+            nowPlayingWasPlaying = false
         }
+        safeZone.resume()
+        ble.resumeMonitoring()
+    }
+
+    func confirmUnlock() {
+        let automatic = unlockVerification != nil
+        cancelVerification()
+        cancelWakeAttempts()
+        attemptedUnlock = false
+        zoneWakeRequested = false
+        deferredDeparture = nil
+        manualLock = false
+        guard lockCycleActive else { return }
+        lockCycleActive = false
+        if automatic {
+            runScript("unlocked")
+        } else if ble.unlockRSSI != ble.UNLOCK_DISABLED {
+            runScript("intruded")
+        }
+        playNowPlaying()
+        Timer.scheduledTimer(withTimeInterval: 2, repeats: false) { _ in checkUpdate() }
     }
 
     @objc func onUnlock() {
-        zoneAttempted = false
-        zoneWakeRequested = false
-        deferredDeparture = nil
-        cancelWakeAttempts()
+        guard !sessionInactive, !systemSleep, isCurrentConsoleSession(), !isScreenLocked() else { return }
         unlockLogger.info("unlock_ok source=notification")
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: false, block: { _ in
-            unlockLogger.info("unlock_notification_processed")
-            if isForeignUnlock(now: Date().timeIntervalSince1970, unlockedAt: self.unlockedAt) {
-                if self.ble.unlockRSSI != self.ble.UNLOCK_DISABLED {
-                    self.runScript("intruded")
-                }
-                self.playNowPlaying()
-            }
-        })
-        manualLock = false
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: false, block: { _ in
-            checkUpdate()
-        })
+        confirmUnlock()
     }
 
     @objc func onLock() {
-        deferredDeparture = nil
-        attemptZoneUnlock(refresh: true)
+        guard !sessionInactive, !systemSleep, isCurrentConsoleSession(), isScreenLocked() else { return }
+        confirmLock()
         lockLogger.info("lock_verified source=notification")
     }
 
@@ -799,54 +928,42 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
     
     func storePassword(_ password: String) {
-        let pw = password.data(using: .utf8)!
-        
-        let query: [String: Any] = [
-            String(kSecClass): kSecClassGenericPassword,
-            String(kSecAttrAccount): NSUserName(),
-            String(kSecAttrService): Bundle.main.bundleIdentifier ?? "BLEUnlock",
-            String(kSecAttrLabel): "BLEUnlock",
-            String(kSecValueData): pw,
-        ]
-        SecItemDelete(query as CFDictionary)
-        let status = SecItemAdd(query as CFDictionary, nil)
-        guard status == errSecSuccess else {
-            let err = SecCopyErrorMessageString(status, nil)
-            errorModal("Failed to store password to Keychain", info: err as String? ?? "Status \(status)")
-            return
+        guard !password.isEmpty else { errorModal(t("password_not_set")); return }
+        cancelPendingUnlock()
+        credentialQueue.async { [weak self] in
+            guard !PasswordStore().write(password) else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.reportFailure(t("password_write_failed"))
+            }
         }
     }
 
-    func fetchPassword(warn: Bool = false) -> String? {
-        let query: [String: Any] = [
-            String(kSecClass): kSecClassGenericPassword,
-            String(kSecAttrAccount): NSUserName(),
-            String(kSecAttrService): Bundle.main.bundleIdentifier ?? "BLEUnlock",
-            String(kSecReturnData): kCFBooleanTrue!,
-            String(kSecMatchLimit): kSecMatchLimitOne,
-        ]
-        
-        var item: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if (status == errSecItemNotFound) {
-            unlockLogger.error("password_unavailable status=not_found")
-            if warn {
-                errorModal(t("password_not_set"))
+    func readPassword(_ completion: @escaping (String?) -> Void) {
+        credentialQueue.async {
+            let result = PasswordStore().read(interactive: false)
+            DispatchQueue.main.async {
+                if case .value(let password) = result { completion(password) }
+                else { completion(nil) }
             }
-            return nil
         }
-        guard status == errSecSuccess else {
-            let info = SecCopyErrorMessageString(status, nil)
-            errorModal("Failed to retrieve password", info: info as String? ?? "Status \(status)")
-            return nil
-        }
-        guard let data = item as? Data else {
-            errorModal("Failed to convert password")
-            return nil
-        }
-        return String(data: data, encoding: .utf8)!
     }
-    
+
+    func checkStoredPassword() {
+        guard ble.unlockRSSI != ble.UNLOCK_DISABLED, !prefs.bool(forKey: "wakeWithoutUnlocking"),
+              isCurrentConsoleSession(), !isScreenLocked() else { return }
+        credentialQueue.async { [weak self] in
+            let result = PasswordStore().read(interactive: true)
+            if case .value = result { return }
+            let missing = result == .missing
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, !self.systemSleep, !self.sessionInactive,
+                      self.isCurrentConsoleSession(), !self.isScreenLocked() else { return }
+                if missing { self.askPassword() }
+                else { self.reportFailure(t("password_read_failed")) }
+            }
+        }
+    }
+
     @objc func askPassword() {
         let msg = NSAlert()
         msg.addButton(withTitle: t("ok"))
@@ -930,9 +1047,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     @objc func toggleLaunchAtLogin(_ menuItem: NSMenuItem) {
         let launchAtLogin = !prefs.bool(forKey: "launchAtLogin")
+        guard setLoginItem(launchAtLogin) else {
+            reportFailure(t("login_item_failed"))
+            panelChanged?()
+            return
+        }
         prefs.set(launchAtLogin, forKey: "launchAtLogin")
         menuItem.state = launchAtLogin ? .on : .off
-        SMLoginItemSetEnabled(Bundle.main.bundleIdentifier! + ".Launcher" as CFString, launchAtLogin)
+    }
+
+    func setLoginItem(_ enabled: Bool) -> Bool {
+        guard let id = Bundle.main.bundleIdentifier else { return false }
+        return SMLoginItemSetEnabled((id + ".Launcher") as CFString, enabled)
     }
 
     @objc func togglePauseNowPlaying(_ menuItem: NSMenuItem) {
@@ -971,10 +1097,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func lockNow() {
         deferredDeparture = nil
         cancelWakeAttempts()
-        guard !isScreenLocked() else { return }
-        manualLock = true
-        pauseNowPlaying()
-        lockOrSaveScreen()
+        requestLock(nil)
     }
     
     @objc func showAboutBox() {
@@ -1090,34 +1213,49 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
     }
 
+    func loadRadioSettings() {
+        var invalid = false
+        func integer(_ key: String, default fallback: Int, invalidValue: Int? = nil,
+                     accepts: (Int) -> Bool) -> Int {
+            guard let raw = prefs.object(forKey: key) else { return fallback }
+            // UserDefaults.integer converts booleans, fractions and numeric strings.
+            guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  !["f", "d"].contains(String(cString: number.objCType)),
+                  let value = number as? Int, accepts(value) else {
+                invalid = true
+                return invalidValue ?? fallback
+            }
+            return value
+        }
+        let defaults = DeviceThresholds.defaults
+        ble.lockRSSI = integer("lockRSSI", default: defaults.lock) {
+            $0 == ble.LOCK_DISABLED || DeviceThresholds.range.contains($0)
+        }
+        // A damaged unlock setting must never turn off locking or authorize access.
+        ble.unlockRSSI = integer("unlockRSSI", default: defaults.unlock, invalidValue: ble.UNLOCK_DISABLED) {
+            $0 == ble.UNLOCK_DISABLED || DeviceThresholds.range.contains($0)
+        }
+        if ble.unlockRSSI < ble.lockRSSI {
+            invalid = true
+            ble.unlockRSSI = ble.UNLOCK_DISABLED
+        }
+        ble.signalTimeout = Double(integer("timeout", default: 60) { [30, 60, 120, 300, 600].contains($0) })
+        ble.proximityTimeout = Double(integer("lockDelay", default: 5) { [2, 5, 15, 30, 60, 120, 300].contains($0) })
+        ble.thresholdRSSI = integer("thresholdRSSI", default: -70) { (-100 ... -1).contains($0) }
+        if invalid {
+            lockLogger.error("invalid_radio_preferences")
+            reportFailure(t("invalid_preferences"))
+        }
+    }
+
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         if let button = statusItem.button {
             button.image = NSImage(named: "StatusBarDisconnected")
             constructMenu()
         }
         ble.delegate = self
-        let lockRSSI = prefs.integer(forKey: "lockRSSI")
-        if lockRSSI != 0 {
-            ble.lockRSSI = lockRSSI
-        }
-        let unlockRSSI = prefs.integer(forKey: "unlockRSSI")
-        if unlockRSSI != 0 {
-            ble.unlockRSSI = unlockRSSI
-        }
-        let timeout = prefs.integer(forKey: "timeout")
-        if timeout != 0 {
-            ble.signalTimeout = Double(timeout)
-        }
+        loadRadioSettings()
         ble.setPassiveMode(prefs.bool(forKey: "passiveMode"))
-        let thresholdRSSI = prefs.integer(forKey: "thresholdRSSI")
-        if thresholdRSSI != 0 {
-            ble.thresholdRSSI = thresholdRSSI
-        }
-        let lockDelay = prefs.integer(forKey: "lockDelay")
-        if lockDelay != 0 {
-            ble.proximityTimeout = Double(lockDelay)
-        }
-
         safeZone.changed = { [weak self] in self?.safeZoneChanged() }
         safeZone.resume()
         loadDeviceRule()
@@ -1137,9 +1275,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         dnc.addObserver(self, selector: #selector(onScreensaverStart), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstart"), object: nil)
         dnc.addObserver(self, selector: #selector(onScreensaverStop), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstop"), object: nil)
 
-        if ble.unlockRSSI != ble.UNLOCK_DISABLED && !prefs.bool(forKey: "wakeWithoutUnlocking") && fetchPassword() == nil {
-            askPassword()
-        }
+        checkStoredPassword()
         checkAccessibility()
         checkUpdate()
 
@@ -1151,6 +1287,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     
     func applicationWillTerminate(_ aNotification: Notification) {
         sessionInactive = true
+        cancelVerification()
         deferredDeparture = nil
         safeZone.suspend()
         cancelWakeAttempts()

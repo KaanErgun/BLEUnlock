@@ -121,3 +121,10 @@
 "threshold_help" = "Når du endrer én verdi, lagres begge tersklene for denne enheten.";
 "threshold_disabled" = "Handlinger som er slått av i de generelle innstillingene, forblir avslått med egne terskler.";
 "threshold_global" = "Generelle innstillinger";
+
+"lock_failed" = "Kunne ikke bekrefte at Macen er låst. Kontroller skjermen.";
+"password_read_failed" = "Kunne ikke lese passordet fra nøkkelringen. Kontroller tilgangen eller angi passordet på nytt.";
+"password_write_failed" = "Kunne ikke lagre passordet i nøkkelringen.";
+"login_item_failed" = "Kunne ikke endre oppstart ved pålogging. Kontroller Påloggingsobjekter i Systeminnstillinger.";
+"panel_undecided" = "Mellom";
+"invalid_preferences" = "Kontroller signalgrensene og tidsinnstillingene. Enkelte lagrede verdier er ugyldige.";

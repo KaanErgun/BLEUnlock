@@ -121,3 +121,10 @@
 "threshold_help" = "Bir değeri değiştirdiğinizde iki eşik de bu cihaza özel olur.";
 "threshold_disabled" = "Genel ayarda kapalı olan işlemler özel eşiklerle de kapalı kalır.";
 "threshold_global" = "Genel ayarlar";
+
+"lock_failed" = "Mac’in kilitlendiği doğrulanamadı. Ekranı kontrol edin.";
+"password_read_failed" = "Parola Anahtar Zinciri’nden okunamadı. Erişim iznini kontrol edin veya parolayı yeniden ayarlayın.";
+"password_write_failed" = "Parola Anahtar Zinciri’ne kaydedilemedi.";
+"login_item_failed" = "Girişte başlatma ayarı değiştirilemedi. Sistem Ayarları’ndaki Giriş Öğeleri’ni kontrol edin.";
+"panel_undecided" = "Arada";
+"invalid_preferences" = "Sinyal eşiklerini ve süreleri kontrol edin. Bazı kayıtlı değerler geçersiz.";

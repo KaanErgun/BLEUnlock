@@ -121,3 +121,10 @@
 "threshold_help" = "När du ändrar ett värde sparas båda tröskelvärdena för den här enheten.";
 "threshold_disabled" = "Åtgärder som stängts av i de allmänna inställningarna förblir avstängda även med egna tröskelvärden.";
 "threshold_global" = "Allmänna inställningar";
+
+"lock_failed" = "Det gick inte att bekräfta att datorn är låst. Kontrollera skärmen.";
+"password_read_failed" = "Det gick inte att läsa lösenordet från nyckelringen. Kontrollera åtkomsten eller ange lösenordet igen.";
+"password_write_failed" = "Det gick inte att spara lösenordet i nyckelringen.";
+"login_item_failed" = "Det gick inte att ändra start vid inloggning. Kontrollera Startobjekt i Systeminställningar.";
+"panel_undecided" = "Mellan";
+"invalid_preferences" = "Kontrollera signalgränser och tider. Vissa sparade värden är ogiltiga.";

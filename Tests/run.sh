@@ -22,7 +22,12 @@ for test_file in "${test_files[@]}"; do
     if [ "$suite" = DeviceRuleStore ] || [ "$suite" = AppRuntime ]; then
         suite_sources+=("BLEUnlock/DeviceRuleStore.swift")
     fi
-    if [ "$suite" = SafeZoneStore ] || [ "$suite" = SafeZoneMonitor ]; then
+    case "$suite" in
+        PasswordStore) suite_sources+=("BLEUnlock/PasswordStore.swift") ;;
+        LEDeviceInfo) suite_sources+=("BLEUnlock/LEDeviceInfo.swift") ;;
+        UpdateCheck) suite_sources+=("BLEUnlock/checkUpdate.swift") ;;
+    esac
+    if [ "$suite" = SafeZoneStore ] || [ "$suite" = SafeZoneMonitor ] || [ "$suite" = DeviceRuleStore ]; then
         suite_sources+=("BLEUnlock/SafeZoneStore.swift")
     fi
     if [ "$suite" = SafeZoneMonitor ]; then
