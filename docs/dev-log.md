@@ -764,11 +764,79 @@ Ekran tercihi olmayan eski kayıtta ekran uykusu serbest.
   `pmset -g custom` ile pilde 60, adaptörde 90 dakikalık ekran kapanma süreleri
   aynı kaldı. `displaysleep.before`, `displaysleep.after`.
 
+## 13 Aralık 2026 — Güvenli bölgede iki dakika sonra ekran uykusu
+
+Yerel uygulama `4c4f855`, üst proje katkısı `f98d85a`. Kanıt dizini
+`build/evidence/zone-idle-20261213/`.
+
+### Teşhis ve düzeltme
+
+- Önceki sürümde ekranı açık tutma isteği yoktu. 15.44.00’da ekran koruyucu
+  başladı ve kilit bildirimi geldi. 15.44.01’de BLEUnlock kilidi açmayı denedi,
+  ekran koruyucu kapandı ve oturum açıldı (`before-events.log`). Bu sıra,
+  ekran kapanmadan önce sentetik girdilerin boşta kalma süresini yeniden
+  başlatabildiğini gösterdi. Günlükte bu aralıkta bir örnek var.
+- Bölge doğrulandığında ve bölge içi otomatik kilitleme ile ekranı açık
+  tutma kapalı olduğunda ilk kontrol 120 saniye sonra yapılır. Son girdi
+  daha yeniyse kalan süre beklenir. Konum yenilenmesi sayacı başa almaz.
+  Ekran uykusu engelleniyorsa veya süre okunamıyorsa 15 saniye sonra
+  yeniden bakılır. Yalnızca son girdiden bu yana geçen süre okunur.
+- Kapanma isteğiyle macOS’un uyku bildirimi arasında ve ekran koruyucu
+  etkin olduğu sürece bekleyen kilit açma iptal edilir. Bluetooth ve konum
+  bu sırada tuş olayı üretmez. macOS uyku bildirmezse geçiş için konan
+  bekleme beş saniyede biter. Dönüşte oturum ve yetki yeniden değerlendirilir.
+
+### Doğrulama
+
+- `./scripts/check.sh` çıkış kodu 0. On grupta 2.363 kontrol, 8 dilde 119
+  anahtar ve kaynak denetimleri geçti. Xcode ilk koşuda
+  `error: the following command failed with exit code 0 but produced no further output`
+  yazdı. Son koşuda hata satırı yok. `gate-first.log`, `gate-final.log`, `release.log`.
+- Üst proje dalı macOS 12 hedefli x86_64 ve arm64 Debug derlemesini geçti.
+  Yedi grupta 1.097 kontrol, 31 üretim metodunda 396 ek kontrol ve 8 dilde
+  111 anahtar doğrulandı. `pr-check.log`, `pr-build.log`, `pr-runtime.log`.
+  Zamanlayıcıların iptalini, izin kaybını, farklı bildirim sıralarını ve
+  bekleyen kilit açmayı simüle ettik. İki ağacın güç denetiminde ayrı ayrı
+  yedi kontrol geçti. Gerçek ekran uykusu engeli konduğunda kod bekledi,
+  engel kalktığında uykuya izin verdi (`idle-probe.log`).
+- Aynı Developer ID imzası, uygulama kimliği ve yetkiler kullanıldı.
+  `/Applications/BLEUnlock.app` 1.12.2 (796) tek süreçle çalıştı. Eski ve yeni
+  pakette 36’şar dosya, 15 tercih ve `codesign --verify --deep --strict`
+  doğrulandı. SHA-256 özeti
+  `be77a46fe67db1c47631602cbb62a33c311fea684946f516b7276536a13bb3de`.
+  `sign.log`, `install.log`. İlk denemeden önceki çalışan sürüme dönmek için uygulamayı kapatıp
+  `~/Library/Application Support/BLEUnlock/Backups/zone-idle-20261213-160417/BLEUnlock-before.zip`
+  içindeki paketi yerine koy. Yedekteki tercihler özel veri içerir.
+- Aynı bölgenin önceki ayarları `../zone-display-20261213/installed-after.png`,
+  yeni açıklama `installed-after.png`, doğrulanmış içeride durumu `installed-ax.log`.
+  Genel ekran süreleri pilde 60, adaptörde 90 dakika olarak kaldı.
+  `power-before.txt` ve `power-after.txt` eşleşiyor.
+
+### Ekran uykusu ölçümü
+
+- İlk sürümde (`066c1b0`, katkı `7e9956f`) mevcut `IORequestIdle` yolu
+  16.06.52,956’da çağrıldı. Boşta kalma süresi 183,86 saniyeye ulaşana dek
+  `CGDisplayIsAsleep` sıfır kaldı. Gözlem çıkış kodu 2. Ekran uykusu bildirimi
+  gelmedi. Bu sırada powerd geçici bir `delayDisplayOff` isteği taşıyordu.
+  `ioreg-after-events.log`, `ioreg-observe.log`. Bu sürümün yedeği
+  `~/Library/Application Support/BLEUnlock/Backups/zone-idle-20261213-160815/`
+  altında.
+- İkinci sürüm yalnız güvenli bölgedeki zamanlayıcı için
+  `/usr/bin/pmset displaysleepnow` kullanıyor. Sürekli bir sistem tercihi
+  yazılmıyor. Elle kilitleme ve bölge dışı zamanlamalar değişmedi.
+- Son girdi üzerinden 119,53 saniye geçtiğinde `CGDisplayIsAsleep` sıfır,
+  120,53 saniye geçtiğinde bir döndürdü. Art arda on ölçümde ekran uykudaydı.
+  16.10.35,460’ta istek gönderildi. 61 ms sonra ekran uykusu bildirimi geldi.
+  macOS güç günlüğünde aynı saniyede `Display is turned off` yazdı. Oturum
+  16.10.35,637’de kilitlendi. 16.11.13’e kadar ekran uyanışı veya otomatik
+  açma girişimi kaydedilmedi. Gerçek kullanıcı dönüşü için ekran uyandırılmadı.
+  `observe.log`, `pmset-after.log`, `after-events.log`, `verify-installed.log`.
+
 <a id="konumla-acma-denemesi"></a>
 ### Gerçek kilit denemesi
 
-Oturum kullanıcı adına kilitlenmedi. Gerçek boşta kararma ve uyanış, kilit
-ekranında açma ve fiziksel sınır geçişi bu doğrulamaya dahil değildir.
+Oturum elle kilitlenmedi. Gerçek parola ile açma ve fiziksel sınır geçişi
+için test adımları aşağıdadır.
 
 1. **Hazırlık · 30 sn.** Özel bir ortamda, parolanla giriş yapabileceğinden emin ol.
    Açık belgeleri kaydet. **Durum → Güvenli bölge** altında **Bölge içinde** ve
@@ -780,13 +848,12 @@ ekranında açma ve fiziksel sınır geçişi bu doğrulamaya dahil değildir.
    Konuma dayalı tek açma denemesi beklenir. Konum yenileniyorsa 30 saniyeye kadar
    bekle. Açılmazsa parolanla gir. Sonucu aktarırken saati ve gözlemini belirt.
    Parola, cihaz kimliği veya konum paylaşma.
-3. **Ekran uykusu · 1–2 dk etkin süre.** Aynı özel ortamda, Mac’in başındayken
-   ekranın kendiliğinden kapanmasını bekle. Mevcut ayarlarla pilde 60, adaptörde
-   90 dakika sürebilir. Daha hızlı bir deneme için Terminal’de `pmset displaysleepnow`
-   çalıştırabilirsin. Bu yöntem yalnızca uyanışı sınar. Ekran kapalıyken bir
-   süre bekle. İzleme dörtgenine dokun. macOS oturumu kilitlediyse ve konum
-   hâlâ doğrulanabiliyorsa BLEUnlock tek açma denemesi yapmalı. Parola kutusuna
-   yazmadan önce 30 saniye bekle. Oturum kilitlenmemişse açma yolu sınanmış olmaz.
+3. **Ekran uykusu · 2–3 dk.** Ekranı açık tutan videoyu veya sunumu durdur.
+   **Bölge içinde** durumunda klavyeye, fareye ve izleme dörtgenine iki dakika
+   dokunma. Ekran kapandıktan sonra en az 10 saniye bekle. İzleme dörtgenine
+   bir kez dokun. macOS oturumu kilitlediyse ve konum hâlâ doğrulanabiliyorsa
+   BLEUnlock tek açma denemesi yapmalı. Parola kutusuna yazmadan önce 30 saniye
+   bekle. Oturum kilitlenmemişse açma yolu sınanmış olmaz.
 4. **Bölge dışında · ilk uygun çıkışta 1–2 dk.** Cihazları önce yanına al.
    Panelde konumun dışarıda olduğunu gör. Cihazları uzaklaştırıp normal gecikmeyi
    bekle. Mac kilitlenmeli ve cihaz kuralı sağlanana kadar konumla açılmamalı.

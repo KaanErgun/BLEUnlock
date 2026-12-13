@@ -1,6 +1,6 @@
 # BLEUnlock — Yapılanlar ve yapılacaklar
 
-13 Aralık 2026 günü `705a4df` üzerinde doğrulandı. Tek güncel iş listesi bu dosyadır.
+13 Aralık 2026 günü `4c4f855` üzerinde doğrulandı. Tek güncel iş listesi bu dosyadır.
 [Keşif planı](docs/PLAN.md) önerileri ve varsayımları içerir; kutucukları güncel durum
 göstergesi değildir. Tarihli test ve cihaz kanıtları [dev-log](docs/dev-log.md) içindedir.
 
@@ -11,17 +11,19 @@ değerlendirilecektir.
 ## Bu Mac'te kullanılan sürüm
 
 13 Aralık 2026 günü `/Applications/BLEUnlock.app` yerinde güncellendi. Çalışan
-**1.12.2 (796)** paketinin kodu `705a4df`, imzası Kaan ERGUN Developer ID
+**1.12.2 (796)** paketinin kodu `4c4f855`, imzası Kaan ERGUN Developer ID
 (`NG4TFJYB52`). Menü çubuğunda sol tık paneli, sağ tık klasik menüyü açar.
 Durum sekmesindeki **Kuralı düzenle…** ile her cihazın **Kilitle** ve **Kilidi aç**
 eşikleri ayrı ayarlanabilir. İki kayıtlı cihazın da eski ayarları korundu.
 **Durum → Güvenli bölge** ekranında izin ve merkez kaydı çalışıyor.
 Kayıtlı bölge içindeyken BLEUnlock’un uzaklaşmaya bağlı otomatik kilidi duraklıyor.
 Bu Mac’te **Konumla kilidi aç** etkin, **Ekranı açık tut** kapalı.
-Ekran macOS zamanlamasına göre kararabilir ve kapanabilir. Uyuyan ekranı
-BLEUnlock bölgede kendiliğinden uyandırmaz. Son 10 saniyede alınmış doğrulanmış konumla, Bluetooth
-cihazına gerek kalmadan elle kilitlemeden sonra bile otomatik açma denenir.
-Ekran kapalıysa uyanması beklenir.
+Doğrulanmış güvenli bölgede BLEUnlock, iki dakika işlem yapılmadığında ekranı
+uyutmayı ister. Ekranı açık tutan başka bir uygulama varsa bekler. Bölge
+dışında macOS’un süreleri geçerlidir. Ekran koruyucu çalışırken veya ekran
+uyurken uygulama geri dönülmesini bekler. Ekran açıkken en fazla 10 saniyelik
+doğrulanmış konumla, Bluetooth cihazına gerek kalmadan elle kilitlemeden
+sonra bile otomatik açma denenir.
 Bu sırada Mac’in yanındaki başka biri oturuma erişebilir. Sürüm numarası değişmedi. İmza, paket özeti ve geri dönüş bilgileri [dev-log](docs/dev-log.md)
 içinde. Yerel `master` gönderilmedi.
 
@@ -41,8 +43,8 @@ içinde. Yerel `master` gönderilmedi.
 | Çoklu cihaz için üst projeye katkı | Kısmen | [PR #200](https://github.com/ts1/BLEUnlock/pull/200) menü PR’ı #199 üzerindeki [tek ek değişikliği](https://github.com/KaanErgun/BLEUnlock/commit/23cb9e2df0c8205a03703475395c0cd0750da1a3) içeriyor. | İki PR da üst projenin incelemesini bekliyor. |
 | Cihaza özel eşikler | Tamamlandı | Her cihazın iki eşiği 1 dBm adımla değiştirilebilir. Özel değerler kaydedilene kadar genel değerler geçerli. Varsayılana dönüş cihaz bazında çalışıyor. | Fiziksel mesafeye göre ayar ve kilit çevrimi kullanıcıyla yapılacak. |
 | Eşikler için üst projeye katkı | Kısmen | [PR #201](https://github.com/ts1/BLEUnlock/pull/201) #200 üzerine [tek ek değişiklik](https://github.com/KaanErgun/BLEUnlock/commit/43cfd1c26f57867e1ca1fa5d62ae3cc4acc85b99) getiriyor. | Üst proje incelemesi bekleniyor. Güvenli bölge ayrı dalda. |
-| Güvenli bölge | Tamamlandı | Eksik konum yetkisi eklendi. Süresiz bekleme giderildi. Yeni bölgede konumla açma seçili gelir ve kayıtta onay ister. Ekranı açık tutma bağımsız ve varsayılan kapalı. Kayıtlı bölge içinde ekran uykusu engeli kalktı. | Fiziksel sınır geçişi, ekran uykusu ve kilit çevrimi bekliyor. |
-| Güvenli bölge için üst projeye katkı | Kısmen | `contrib/safe-zone` dalında #200 üzerine `3d0f458`, `c49870a`, `be750d4` ve `14c8537` eklendi. | Dalı gönderip PR açmak için kullanıcı onayı bekleniyor. |
+| Güvenli bölge | Tamamlandı | Eksik konum yetkisi eklendi. Süresiz bekleme giderildi. Yeni bölgede konumla açma seçili gelir ve kayıtta onay ister. Ekranı açık tutma bağımsız ve varsayılan kapalı. Kayıtlı bölgede iki dakika sonra gerçek ekran uykusu doğrulandı. Konum yenilemesi ve Bluetooth ekran koruyucuyu kapatmaz. | Fiziksel sınır geçişi ve uyanışta kilit açma bekliyor. |
+| Güvenli bölge için üst projeye katkı | Kısmen | `contrib/safe-zone` dalında #200 üzerine `3d0f458`, `c49870a`, `be750d4`, `14c8537`, `7e9956f` ve `f98d85a` eklendi. | Dalı gönderip PR açmak için kullanıcı onayı bekleniyor. |
 | RSSI ve izin düzeltmeleri | Kısmen | RSSI/polling ve izin istemi için yerel `contrib/rssi-wake-safety` dalı mevcut. | Eski `/private/tmp/BLEUnlock-upstream-pr` klasörü artık yok; worktree kaydı prunable. Dal korunuyor; çalışma kopyası yeniden oluşturulmalı, kapsam farkı ve test/review tamamlanmalı. Push ve PR henüz yapılmadı. |
 
 ## Kalan işler

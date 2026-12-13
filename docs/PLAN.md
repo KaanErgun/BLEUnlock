@@ -64,12 +64,17 @@ Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
    medya ve betik işlemlerini erteler. Konumla açma kapalıysa kilidi açmak için cihaz kuralı geçerlidir.
    Bölge terk edilirse, istisna kapatılırsa veya konum eskirse ertelenmiş uzaklaşma
    hâlâ geçerliyse tek kez işlenir. Cihaz geri gelmişse bekleyen işlem iptal edilir.
-4. **Ekranı açık tut.** Varsayılan kapalıdır. Doğrulanmış bölgede ekran normal
-   süresinde kararabilir ve kapanabilir. Konum güncellemesi, kilit bildirimi veya
-   yakındaki bir Bluetooth cihazı ekranı uyandırmaz. Kullanıcı bu seçeneği açarsa
-   macOS’tan boşta ekran uykusunun önlenmesi istenir. İstek ölçümün kalan geçerliliğiyle
-   sınırlıdır. Bölge belirsizleşirse, izin kaybolursa, oturum değişirse veya Mac uyursa
-   istek bırakılır. Genel güç ayarları değişmez. Bu tercih kilit açma izni vermez.
+4. **Ekranı açık tut.** Varsayılan kapalıdır. Bölge doğrulandığında ve bölge
+   içi kilitleme kapalıyken iki dakikalık sayaç başlar. Son kullanıcı girdisi
+   üzerinden iki dakika geçince yalnız ekranın uykusu istenir. Konum
+   yenilemeleri sayacı sıfırlamaz. Başka bir uygulama
+   ekranı açık tutuyorsa 15 saniye sonra yeniden kontrol edilir. Kilit
+   bildirimi, Bluetooth veya konum güncellemesi ekran koruyucuyu kapatmaz.
+   Ekran uyandığında sayaç yeniden başlar. Kullanıcı ekranı açık tutmayı
+   seçerse bu sayaç durur ve macOS’tan boşta ekran uykusunun önlenmesi istenir.
+   İstek ölçümün kalan geçerliliğiyle sınırlıdır. Bölge belirsizleşirse, izin
+   kaybolursa, oturum değişirse veya Mac uyursa zamanlayıcı ve güç isteği
+   bırakılır. Genel güç ayarları değişmez. Ekran tercihi kilit açma izni vermez.
 5. **Konumla kilidi aç.** Yeni bölge taslağında seçilidir. İlk kayıtta, sonradan
    açıldığında ve merkez veya yarıçap değiştiğinde risk uyarısının onayı gerekir.
    Eski kayıtlardaki izin korunur. Önceden izin verilmediyse kapalı kalır.
@@ -84,7 +89,7 @@ Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
    Fiziksel denemede Mac bölgedeyken cihazı uzaklaştırın. Otomatik kilit olmamalı.
    Cihazı geri getirip bölge içi kilitlemeyi açın ve tekrar uzaklaşın. Normal gecikmede
    kilit beklenir. Otomatik kilitlemeyi kapatıp konumla açmayı onaylayın. Ekranı
-   açık tutma kapalıyken ekranın boşta kapanması, uyandırıldığında ve bölge
+   açık tutma kapalıyken ekranın iki dakika boşta kalınca kapanması, uyandırıldığında ve bölge
    doğrulandığında kilidin açılması beklenir. Dışarıda konumla açma beklenmez.
 
 ### Üçüncü PR — Cihaza özel sinyal eşikleri
