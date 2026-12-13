@@ -1,6 +1,6 @@
 # BLEUnlock — Yapılanlar ve yapılacaklar
 
-13 Aralık 2026 günü `5ba0250` üzerinde doğrulandı. Tek güncel iş listesi bu dosyadır.
+13 Aralık 2026 günü `66e8074` üzerinde doğrulandı. Tek güncel iş listesi bu dosyadır.
 [Keşif planı](docs/PLAN.md) önerileri ve varsayımları içerir; kutucukları güncel durum
 göstergesi değildir. Tarihli test ve cihaz kanıtları [dev-log](docs/dev-log.md) içindedir.
 
@@ -11,13 +11,16 @@ değerlendirilecektir.
 ## Bu Mac'te kullanılan sürüm
 
 13 Aralık 2026 günü `/Applications/BLEUnlock.app` yerinde güncellendi. Çalışan
-**1.12.2 (796)** paketinin kodu `5ba0250`, imzası Kaan ERGUN Developer ID
+**1.12.2 (796)** paketinin kodu `66e8074`, imzası Kaan ERGUN Developer ID
 (`NG4TFJYB52`). Menü çubuğunda sol tık paneli, sağ tık klasik menüyü açar.
 Durum sekmesindeki **Kuralı düzenle…** ile her cihazın **Kilitle** ve **Kilidi aç**
 eşikleri ayrı ayarlanabilir. İki kayıtlı cihazın da eski ayarları korundu.
 **Durum → Güvenli bölge** ekranında izin ve merkez kaydı çalışıyor.
 Kayıtlı bölge içindeyken BLEUnlock’un uzaklaşmaya bağlı otomatik kilidi duraklıyor.
-Konum tek başına kilit açmıyor. Sürüm numarası değişmedi. İmza, paket özeti ve geri dönüş bilgileri [dev-log](docs/dev-log.md)
+Bu Mac’te **Mac’in kilidini açık tut** etkin. Bölge içinde ekranın boşta
+kapanması önleniyor. Son 10 saniyede alınmış doğrulanmış konumla, Bluetooth
+cihazına gerek kalmadan elle kilitlemeden sonra bile otomatik açma denenir.
+Bu sırada Mac’in yanındaki başka biri oturuma erişebilir. Sürüm numarası değişmedi. İmza, paket özeti ve geri dönüş bilgileri [dev-log](docs/dev-log.md)
 içinde. Yerel `master` gönderilmedi.
 
 ## Tamamlanan ve kısmen tamamlanan işler
@@ -36,15 +39,15 @@ içinde. Yerel `master` gönderilmedi.
 | Çoklu cihaz için üst projeye katkı | Kısmen | [PR #200](https://github.com/ts1/BLEUnlock/pull/200) menü PR’ı #199 üzerindeki [tek ek değişikliği](https://github.com/KaanErgun/BLEUnlock/commit/23cb9e2df0c8205a03703475395c0cd0750da1a3) içeriyor. | İki PR da üst projenin incelemesini bekliyor. |
 | Cihaza özel eşikler | Tamamlandı | Her cihazın iki eşiği 1 dBm adımla değiştirilebilir. Özel değerler kaydedilene kadar genel değerler geçerli. Varsayılana dönüş cihaz bazında çalışıyor. | Fiziksel mesafeye göre ayar ve kilit çevrimi kullanıcıyla yapılacak. |
 | Eşikler için üst projeye katkı | Kısmen | [PR #201](https://github.com/ts1/BLEUnlock/pull/201) #200 üzerine [tek ek değişiklik](https://github.com/KaanErgun/BLEUnlock/commit/43cfd1c26f57867e1ca1fa5d62ae3cc4acc85b99) getiriyor. | Üst proje incelemesi bekleniyor. Güvenli bölge ayrı dalda. |
-| Güvenli bölge | Tamamlandı | Eksik konum yetkisi eklendi. Süresiz bekleme giderildi. İzin, gerçek ölçüm, kayıt ve dakika başı yenileme doğrulandı. | Fiziksel sınır geçişi ve kilit çevrimi bekliyor. |
-| Güvenli bölge için üst projeye katkı | Kısmen | `contrib/safe-zone` dalı #200 üzerindeki `3d0f458` ve `c49870a` değişikliklerini içeriyor. | Dalı gönderip PR açmak için kullanıcı onayı bekleniyor. |
+| Güvenli bölge | Tamamlandı | Eksik konum yetkisi eklendi. Süresiz bekleme giderildi. İzin, gerçek ölçüm, kayıt, ekranı açık tutma ve dakika başı yenileme doğrulandı. Konumla kilit açma ayrı onaya bağlı. | Fiziksel sınır geçişi ve kilit çevrimi bekliyor. |
+| Güvenli bölge için üst projeye katkı | Kısmen | `contrib/safe-zone` dalında #200 üzerine `3d0f458`, `c49870a` ve `be750d4` eklendi. | Dalı gönderip PR açmak için kullanıcı onayı bekleniyor. |
 | RSSI ve izin düzeltmeleri | Kısmen | RSSI/polling ve izin istemi için yerel `contrib/rssi-wake-safety` dalı mevcut. | Eski `/private/tmp/BLEUnlock-upstream-pr` klasörü artık yok; worktree kaydı prunable. Dal korunuyor; çalışma kopyası yeniden oluşturulmalı, kapsam farkı ve test/review tamamlanmalı. Push ve PR henüz yapılmadı. |
 
 ## Kalan işler
 
 | Öncelik | Alan | Durum | Yapılacak iş | Tamamlanma ölçütü / bağımlılık |
 |---|---|---|---|---|
-| Acil | Yaklaşınca uyanma / sistem uykusu | Karar gerekli | 29 Ekim olayında pilde otomatik sistem uykusu ve güç düğmesiyle uyanma ölçüldü; yakınlık ancak uyanış sonrası algılandı. Yakınlık beklerken otomatik sistem uykusunu önleme seçeneğinin pil davranışını kararlaştır. | Kullanıcının güç tüketimi tercihi; kontrollü kilit/ekran uykusu çevrimi. Uyku öncesi bağlantı kopmaları ayrı açık incelemedir; kalıcı düzeltme henüz uygulanmadı. |
+| Acil | Yaklaşınca uyanma / sistem uykusu | Karar gerekli | 29 Ekim olayında pilde otomatik sistem uykusu ve güç düğmesiyle uyanma ölçüldü; yakınlık ancak uyanış sonrası algılandı. Güvenli bölgedeki yeni seçenek dışında, yakınlık beklerken otomatik sistem uykusunu önleme seçeneğinin pil davranışını kararlaştır. | Kullanıcının güç tüketimi tercihi; kontrollü kilit/ekran uykusu çevrimi. Uyku öncesi bağlantı kopmaları ayrı açık incelemedir; kalıcı düzeltme henüz uygulanmadı. |
 | 1 | Faz 2: güvenli parola girişi | Karar gerekli | Tek aktif açma denemesi ve iptal; kilit/oturum/izin kapıları; Keychain ve modal davranışı; doğrulanmış açılış sonrası yan etkiler. | Kapsam ve parola belleği kararı onaylanır; gerçek kilit ekranında yarış, iptal ve başarısızlık senaryoları test edilir. Mevcut blok kontrolü yarışı tamamen kapatmaz. |
 | 2 | Cihaz ve oturum doğrulaması | Bekliyor | Farklı mesafe, uyku/uyanma, ekran koruyucu, yeniden oturum açma ve login item senaryolarını doğrula. | Sonuçlar cihaz/sürüm ve geçme-kalma kanıtıyla kaydedilir. Mevcut üç açma tam test matrisi değildir. |
 | 3 | Faz 3: kilit ve uyku | Bekliyor | Elle/haricen kilitleme davranışı, kilit doğrulama ve hata yolu, ekran kapatma ve kullanıcı oturumu geçişlerini değerlendir. | Faz onayı ve gerçek cihaz senaryoları; harici ekran varsa ayrıca test. |
@@ -62,7 +65,7 @@ alınan kararları açıklar. 13 Aralık’ta menünün ardından çoklu cihaz, 
 | İş | Durum | Gereken karar |
 |---|---|---|
 | Gerçek cihazlarla yakınlık denemesi | Bekliyor | Kendi cihazlarını seç ve oturumun kilitlenebileceği bir zamanı belirle. [Uygulama adımları](docs/dev-log.md#gercek-cihaz-denemesi) |
-| Gerçek konumla deneme | Kısmen | Bölge kaydedildi ve içeride olduğu doğrulandı. Çıkış ve dönüşteki kilit davranışı sınanacak. [Gerçek konum testi](docs/dev-log.md#bolge-denemesi) |
+| Gerçek konumla deneme | Kısmen | Bölge kaydedildi ve içeride olduğu doğrulandı. Konumla açma ve sınır geçişi sınanacak. [Gerçek konum testi](docs/dev-log.md#konumla-acma-denemesi) |
 | Cihaz başına sinyal ayarı | Bekliyor | Her cihaz için istenen kilitleme ve açma mesafesini belirle. [Ölçüm ve deneme](docs/dev-log.md#esik-denemesi) |
 
 ## Kararlar
@@ -90,5 +93,5 @@ alınan kararları açıklar. 13 Aralık’ta menünün ardından çoklu cihaz, 
 | Sıra | İş | Tahmini süre / yer | Gereken karar |
 |---|---|---|---|
 | 1 | Saat, telefon ve kulaklıkla iç içe kuralı kur ve kilitleme döngüsünü dene. | 5–10 dk / bu Mac ve seçilen cihazlar | Kendi cihazlarını ve uygun zamanı seç. |
-| 2 | Bölge içinde ve dışarıda otomatik kilitlemeyi dene. | 3–5 dk / bu Mac | Oturumun kilitlenebileceği zamanı seç. Dışarıdaki kontrolü ilk uygun yolculukta yap. |
+| 2 | Bölge içinde Bluetooth cihazları uzaktayken kilit açmayı, dışarıda normal davranışı dene. | 3–5 dk / bu Mac | Oturumun kilitlenebileceği zamanı seç. Dışarıdaki kontrolü ilk uygun yolculukta yap. |
 | 3 | İki cihazın sinyalini ayrı ölç ve eşiklerini ayarla. | 3–5 dk / bu Mac, Durum → Kuralı düzenle… | Her cihaz için istediğin mesafeye karar ver. |

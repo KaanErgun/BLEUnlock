@@ -11,7 +11,7 @@ sonuç sayılmaz. Uygulamada kod, SDK ve güncel test kanıtı esas alınır.
 ## Menüden sonraki PR’lar için plan
 
 13 Aralık 2026’da çoklu cihaz talebiyle #11 ve #123 için önceki erteleme kararı kaldırıldı.
-Sonraki konum talebi, yalnızca otomatik kilitlemeyi etkileyen yerel bir güvenli bölgeyi kapsar.
+Konum talebi bir güvenli bölgeyi ve ayrıca onaylanabilen konumla kilit açma seçeneğini kapsar.
 Uygulama sırası ve kapsam kararları [To-Do.md](../To-Do.md) içinde izlenir.
 Her PR, güncel üst proje tabanına uygulanabilir bir değişiklik olarak hazırlanır.
 Bir önceki PR henüz birleşmediyse ilgili değişiklikler ayrı dalda tutulur ve bağımlılık açıklanır.
@@ -43,7 +43,7 @@ Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
    Yalnız kulaklığı geri getirmek kuralı sağlamalı. Saati uzaklaştırınca diğer ikisi
    yakında kalsa bile kural bozulmalı. Açılma yalnız kullanıcının mevcut ayarları elverirse beklenir.
 
-### İkinci PR — Güvenli bölgede otomatik kilitleme
+### İkinci PR — Güvenli bölgede kilitleme ve isteğe bağlı kilit açma
 
 1. **Kurulum.** İlk kurulumda bölge bulunmaz. Kullanıcı “Bu konumu kullan” dediğinde
    konum izni istenir. İmzalı uygulamada konum yetkisi bulunmalıdır. Yanıt gelmezse
@@ -60,15 +60,26 @@ Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
    izin kaybı normal kilit kuralına döndürür. Uyanışta yeni ölçüm beklenir.
    Bölgeyi silmek veya bölge içinde kilitlemeyi açmak dönemsel ölçümleri durdurur.
    Gerçek pil tüketimi ve konum doğruluğu saha denemesi gerektirir.
-3. **Davranış.** Doğrulanmış bölge yalnız otomatik kilitlemeyi ve ona bağlı bildirim,
-   medya ve betik işlemlerini erteler. Elle kilit her durumda çalışır. Konum kilit açamaz.
+3. **Varsayılan davranış.** Doğrulanmış bölge otomatik kilitlemeyi ve ona bağlı bildirim,
+   medya ve betik işlemlerini erteler. Ek seçenek kapalıyken kilit açmak için cihaz kuralı geçerlidir.
    Bölge terk edilirse, istisna kapatılırsa veya konum eskirse ertelenmiş uzaklaşma
    hâlâ geçerliyse tek kez işlenir. Cihaz geri gelmişse bekleyen işlem iptal edilir.
-4. **Kabul.** Sahte konumlarla merkez, sınır, dışarı, izin reddi, bayat ölçüm ve uyanış sınanır.
+4. **Mac’in kilidini açık tut.** Bu seçenek yeni ve eski kayıtlarda kapalı başlar.
+   Kullanıcı risk uyarısını onaylayıp kaydettiğinde ve bölgenin içinde olduğu
+   doğrulandığında macOS’tan boşta ekran uykusunun önlenmesi istenir. İstek süresi
+   ölçümün kalan geçerliliğiyle sınırlıdır. Bölge belirsizleşirse, izin kaybolursa,
+   oturum değişirse veya Mac uyursa istek bırakılır. Genel güç ayarları değişmez.
+5. **Açma.** Bu modda elle kilitleme dahil, güncel oturumun kilitli olduğu doğrulanırsa
+   Bluetooth kuralından bağımsız açma denenir. En fazla 10 saniyelik içeride ölçümü
+   gerekir. Daha eski ölçümde kilit bildirimi sessiz bir konum yenilemesi başlatır.
+   Genel açma kapalıysa veya yalnız uyandırma açıksa parola gönderilmez. Bir kilit için
+   konuma dayalı parola denemesi tekrarlanmaz. Kayıtlı cihaza ait kurala dönüldüğünde
+   daha önce uzaklaşmış bir cihazın kilitleme kararı kaybolmamalıdır.
+6. **Kabul.** Sahte konumlarla merkez, sınır, dışarı, izin reddi, bayat ölçüm ve uyanış sınanır.
    Fiziksel denemede Mac bölgedeyken cihazı uzaklaştırın. Otomatik kilit olmamalı.
    Cihazı geri getirip bölge içi kilitlemeyi açın ve tekrar uzaklaşın. Normal gecikmede
-   kilit beklenir. Son olarak Mac bölge dışındayken aynı denemeyi yapın. Her iki konumda
-   elle kilit çalışmalı ve konuma girilmesi tek başına kilidi açmamalı.
+   kilit beklenir. Yeni seçeneği açınca bölgede cihazlar uzaktayken elle kilitleme
+   sonrası açma beklenir. Dışarıda aynı denemede konumla açma beklenmez.
 
 ### Üçüncü PR — Cihaza özel sinyal eşikleri
 

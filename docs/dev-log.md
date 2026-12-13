@@ -646,3 +646,87 @@ taslağın yanlışlıkla kaydedilmesini engelliyor. Kayıtlı bölge korunuyor.
   `saved-zone-status.log`, `after-inside.png`). Konum dışındaki 14 tercih aynı kaldı.
   Koordinatlar kanıtlara yazılmadı. Fiziksel sınır geçişi ve gerçek kilit/açma çevrimi
   denenmedi. Bu sürümde bölge yalnızca BLEUnlock’un otomatik kilitlemesini duraklatır.
+
+## 13 Aralık 2026 — Doğrulanmış bölgede Mac’in kilidini açık tutma
+
+Yerel kod `66e8074`, üst projeye katkı `be750d4`. Kullanıcının talebiyle önceki
+kilitleme istisnasına isteğe bağlı konumla açma eklendi. Eski kayıtlarda ve yeni
+bölgelerde ek seçenek kapalıdır. Uyarı onaylanıp kaydedilince cihaz kuralına gerek
+olmadan elle kilitleme sonrasında bile kilit açma denenebilir. Mac’in yanında
+başka biri varsa oturuma erişebilir. Bu ayarı yalnız erişimini denetleyebildiğin
+yerlerde kullan. Bölge içinde otomatik kilitlemeyi açmak ek seçeneği de kapatır.
+
+### Otomatik doğrulama ve görsel kanıt
+
+Kanıt dizini `build/evidence/zone-access-20261213/`.
+
+- İlk AppRuntime turunda `Release zone access on session change` denetimi başarısız
+  oldu. Sahte izleyici, gerçek izleyicinin askıya alma bildirimini iletmiyordu.
+  Deneme ortamı düzeltildi ve iki kaynakla kullanıcı geçişi yeniden sınandı.
+  `./scripts/check.sh` çıkış 0. Debug derlemesi, 10 grupta 1.863 kontrol,
+  8 dilde 116 anahtar, 4 AboutBox metni, 2 izin metni ve kaynak korumaları geçti
+  (`gate-first.log`, `gate-final.log`).
+- Üst proje dalının yalıtılmış kopyasında macOS 12 hedefli imzasız Debug derlemesi,
+  7 grupta 833 kontrol ve 8 dilde yerelleştirme denetimi geçti. Katkı dalından
+  çıkarılan gerçek uygulama yöntemleriyle ayrıca 151 kontrol yapıldı. Donanım,
+  Keychain, oturum ve tuş teslimi bu testlerde benzetildi. `pr-check.log`,
+  `pr-build.log` ve `pr-runtime.log`.
+- Konumla açma için en çok 10 saniyelik doğrulanmış ölçüm aranıyor. İki farklı
+  kaynaktan aynı kilit için ikinci konum denemesinin engellenmesi, cihaz
+  belirsizliği, başkasının oturumu, geçersiz ayar, kayıp izin, uyku ve işlem
+  sırasında koşul değişikliği denetlendi. Mevcut sistem geneli tuş teslimi ile
+  kilit kontrolü atomik değildir. Eşzamanlı harici açılmada risk sürer.
+- Eski arayüz `installed-before.png`. Sentetik bölge ile kapalı, onay, açık,
+  kaydı yeniden açma, normal kilidi etkinleştirme ve genel açmayı kapatma
+  akışları `off-tr.png`, `warning-tr.png`, `on-tr.png`, `reopened-en.png`,
+  `lock-on-en.png` ve `blocked-tr.png`. Yeni kurulumun durum alanı
+  `installed-after.png` ve `installed-ax.log`. Gerçek koordinatlar görüntülerde yok.
+
+### Yerinde kurulum ve güç yönetimi
+
+- `/Applications/BLEUnlock.app` 1.12.2 (796) x86_64 ve arm64. Developer ID imza
+  koşulları, uygulama kimliği, giriş yardımcısı ve yetkiler aynı kaldı. Önceki
+  arşivden açılan 36 dosya ve yeni kurulumun 36 dosyası kaynaklarıyla eşleşti.
+  `codesign --verify --deep --strict` geçti. Çalışan tek süreç doğrulandı.
+  `release.log`, `sign.log`, `install.log`. Çalıştırılabilir dosyanın SHA-256 özeti
+  `8c5b8f27c9e7bf688583fe4163d8327844192897104b044fa47cc0b1bcf48e81`.
+- Geri dönüş için uygulamayı kapatıp
+  `~/Library/Application Support/BLEUnlock/Backups/zone-access-20261213-142524/BLEUnlock-before.zip`
+  içindeki paketi yerine koy. Önceki sürümde konumla açma yoktur. Yedekteki
+  `preferences.plist` özel veri içerir.
+- İlk açılışta 15 ayar anahtarı yedekle aynıydı. Düzenleyicide yeni seçenek
+  etkinleştirilip bölge yeniden kaydedildi. Bu sırada yeni konum ölçümü geldi.
+  Kayıtlı merkezin birebir karşılaştırması farklı çıktı. İki merkez arasında
+  yarım metreden az fark var. Son kaydı korudum. Yarıçap ve diğer 14 ayar
+  değişmedi. Durum **Inside**, **Keep Mac unlocked** açık, **Auto-lock inside
+  this zone** kapalı (`verify-final.log`).
+- `pmset -g assertions` ile gerçek `BLEUnlock Safe Zone` kaydı doğrulandı.
+  Kalan süre 65 saniyeye düştükten sonra aynı kimlikle 99 saniyeye, sonraki
+  yenilemede 109 saniyeye çıktı. Tek kayıt vardı (`pmset-check.log`,
+  `pmset-renew.log`, `pmset-latest.log`). Bağımsız kısa süreli güç testlerinde
+  iki sürümün her birinde 57 kontrol ve bir saniye altındaki süre için 20 kontrol
+  geçti (`main.log`, `upstream.log`, `fraction.log`). [Apple’ın ekran uykusu
+  belgesi](https://developer.apple.com/documentation/iokit/kiopmassertiontypepreventuseridledisplaysleep)
+  bu isteğin kapsamını açıklar. Kapak kapatılması, zorunlu uyku, ilk giriş veya
+  FileVault açılışı için bu özellik çalışmaz. Genel güç ve kilit ayarları değiştirilmedi.
+
+<a id="konumla-acma-denemesi"></a>
+### Gerçek kilit denemesi
+
+Oturum kullanıcı adına kilitlenmedi. Parolanın gerçek ekrana teslimi ve fiziksel
+sınır geçişi bu doğrulamaya dahil değildir.
+
+1. **Hazırlık · 30 sn.** Özel bir ortamda, parolanla giriş yapabileceğinden emin ol.
+   Açık belgeleri kaydet. **Durum → Güvenli bölge** altında **Bölge içinde** ve
+   **Mac’in kilidini açık tut** açık olmalı. Genel otomatik açma etkin ve
+   **Kilidi açmadan uyandır** kapalı olmalı.
+2. **Bölge içinde · 1–2 dk.** Kuraldaki tüm cihazları uzaklaştır. Durum panelinde
+   cihaz kuralının sağlanmadığını gör. Mac kendiliğinden kilitlenmemeli. Mac’in
+   başındayken Control + Command + Q ile kilitle. Ekranda yazı yazmadan bekle.
+   Konuma dayalı tek açma denemesi beklenir. Konum yenileniyorsa 30 saniyeye kadar
+   bekle. Açılmazsa parolanla gir. Sonucu aktarırken saati ve gözlemini belirt.
+   Parola, cihaz kimliği veya konum paylaşma.
+3. **Bölge dışında · ilk uygun çıkışta 1–2 dk.** Cihazları önce yanına al.
+   Panelde konumun dışarıda olduğunu gör. Cihazları uzaklaştırıp normal gecikmeyi
+   bekle. Mac kilitlenmeli ve cihaz kuralı sağlanana kadar konumla açılmamalı.
+   Denemeyi güvenli bir yerde yap. Bölgeden çıkışın algılanması anlık değildir.
