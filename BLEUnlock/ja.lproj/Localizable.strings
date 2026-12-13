@@ -78,3 +78,27 @@
 "rule_group" = "グループ";
 "rule_no_devices" = "近くにほかのデバイスが見つかりません。";
 "rule_unnamed" = "名前のないデバイス";
+
+"zone_title" = "安全エリア";
+"zone_setup" = "設定…";
+"zone_use" = "現在地を使用";
+"zone_center" = "中心";
+"zone_accuracy" = "精度";
+"zone_radius" = "半径";
+"zone_lock" = "エリア内で自動ロック";
+"zone_remove" = "エリアを削除";
+"zone_confirm" = "安全エリアを削除しますか？";
+"zone_normal" = "通常のロックルールが適用されます。";
+"zone_paused" = "この場所では自動ロックを一時停止中";
+"zone_inside" = "エリア内";
+"zone_outside" = "エリア外";
+"zone_checking" = "現在地を取得中…";
+"zone_uncertain" = "位置が不確かです";
+"zone_denied" = "システム設定 → プライバシーとセキュリティ → 位置情報サービスで、BLEUnlock に位置情報の利用を許可してください。";
+"zone_unavailable" = "現在地を取得できませんでした。もう一度お試しください。";
+"zone_precise" = "精度の値以上の半径を選ぶか、もう一度測定してください。";
+"zone_help" = "オフにすると、Mac がエリア内にあると確認できた場合のみ自動ロックを一時停止します。手動ロックとロック解除のルールは変わりません。";
+"zone_privacy" = "エリアはこの Mac に保存されます。BLEUnlock は移動履歴を保存しません。";
+"zone_warning" = "デバイスがすでに離れている場合、通常のルールによりこの Mac がすぐにロックされることがあります。";
+"zone_invalid" = "保存したエリアを読み込めませんでした。もう一度設定してください。";
+"zone_distance" = "中心からの距離";

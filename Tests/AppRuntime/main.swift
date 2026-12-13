@@ -35,7 +35,11 @@ final class TestPreferences {
 final class TestBLE {
     let UNLOCK_DISABLED = 1
     let LOCK_DISABLED = -100
-    var presence = true
+    var state: ProximityState = .near
+    var presence: Bool {
+        get { state == .near }
+        set { state = newValue ? .near : .away }
+    }
     var unlockRSSI = -40
     var lockRSSI = -70
     var rule: DeviceRule?
@@ -43,10 +47,17 @@ final class TestBLE {
     var resumes = 0
     func startMonitoring(_ rule: DeviceRule?) {
         self.rule = rule
-        presence = false
+        state = .unknown
     }
-    func suspendMonitoring() { suspensions += 1; presence = false }
+    func suspendMonitoring() { suspensions += 1; state = .unknown }
     func resumeMonitoring() { resumes += 1 }
+}
+final class TestSafeZone {
+    var suppressesLock = false
+    var suspensions = 0
+    var resumes = 0
+    func suspend() { suspensions += 1; suppressesLock = false }
+    func resume() { resumes += 1 }
 }
 enum DeviceRuleStore {
     struct Configuration {
@@ -131,22 +142,29 @@ final class AppRuntime {
     var playbackCalls = 0
     var scripts: [String] = []
     var lockCalls = 0
+    var pauseCalls = 0
+    var notifications: [String] = []
+    var deferredDeparture: String?
+    let safeZone = TestSafeZone()
     let prefs = TestPreferences()
     let ble = TestBLE()
     func isScreenLocked() -> Bool {
         lockQueries += 1
         return lockAnswers.isEmpty ? defaultLocked : lockAnswers.removeFirst()
     }
-    func readingsChanged() { panelChanged?() }
+    func readingsChanged() {
+        if deferredDeparture != nil { safeZoneChanged() }
+        panelChanged?()
+    }
     func fetchPassword(warn: Bool) -> String? {
         passwordReads += 1
         duringRead?(self)
         return syntheticPassword
     }
-    func pauseNowPlaying() {}
+    func pauseNowPlaying() { pauseCalls += 1 }
     func playNowPlaying() { playbackCalls += 1 }
     func lockOrSaveScreen() { lockCalls += 1 }
-    func notifyUser(_ reason: String) {}
+    func notifyUser(_ reason: String) { notifications.append(reason) }
     func runScript(_ reason: String) { scripts.append(reason) }
 }
 
@@ -371,14 +389,176 @@ do {
     app.onSystemSleep()
     stale.fire()
     check(!stale.isValid && app.systemSleep && app.ble.resumes == 0, "sleep cancels stale wake")
+    check(app.safeZone.suspensions == 2 && app.safeZone.resumes == 0, "stale wake cannot resume location monitoring")
     app.onSystemWake()
     let obsolete = app.systemWakeTimer!
     app.onSystemWake()
     check(!obsolete.isValid, "second wake replaces pending wake")
     app.systemWakeTimer!.fire()
     check(!app.systemSleep && app.ble.resumes == 1 && NSApp.policy == .accessory, "resume once")
+    check(app.safeZone.resumes == 1, "location monitoring resumes once")
     check(app.pendingUnlock == nil && app.passwordReads == 0, "resume awaits fresh presence")
     checkNoSubmission(app, "no pre-sleep authorization")
+}
+
+// Keep the screen unlocked after a stubbed lock request so duplicate effects cannot
+// be hidden by a change in the simulated OS lock state.
+func zoneApp(inside: Bool) -> AppRuntime {
+    wakeRequests = 0
+    let app = keyApp([])
+    app.defaultLocked = false
+    app.displaySleep = false
+    app.safeZone.suppressesLock = inside
+    return app
+}
+
+func depart(_ app: AppRuntime, reason: String = "away") {
+    app.ble.state = .away
+    app.updatePresence(presence: false, reason: reason)
+}
+
+func checkLockEffects(_ app: AppRuntime, _ reasons: [String], _ label: String) {
+    check(app.lockCalls == reasons.count && app.pauseCalls == reasons.count, "lock and media pause: \(label)")
+    check(app.notifications == reasons && app.scripts == reasons, "notification and script reasons: \(label)")
+}
+
+for reason in ["away", "lost"] {
+    let normal = zoneApp(inside: false)
+    depart(normal, reason: reason)
+    check(normal.deferredDeparture == nil, "ordinary departure is not deferred")
+    checkLockEffects(normal, [reason], "no verified exception")
+    normal.safeZone.suppressesLock = true
+    normal.safeZoneChanged()
+    normal.safeZone.suppressesLock = false
+    normal.safeZoneChanged()
+    checkLockEffects(normal, [reason], "zone transitions do not replay an ordinary lock")
+
+    let app = zoneApp(inside: true)
+    depart(app, reason: reason)
+    app.safeZoneChanged()
+    check(app.deferredDeparture == reason, "inside zone retains the departure reason")
+    checkLockEffects(app, [], "inside zone")
+    app.safeZone.suppressesLock = false
+    app.safeZoneChanged()
+    app.safeZoneChanged()
+    app.readingsChanged()
+    check(app.deferredDeparture == nil, "release consumes the departure")
+    checkLockEffects(app, [reason], "release applies the original reason exactly once")
+}
+
+do {
+    let app = zoneApp(inside: true)
+    depart(app, reason: "lost")
+    app.ble.state = .unknown
+    app.presenceUncertain()
+    app.safeZone.suppressesLock = false
+    app.safeZoneChanged()
+    check(app.deferredDeparture == "lost", "uncertainty waits for a definitive BLE result")
+    checkLockEffects(app, [], "zone exit while uncertain")
+    // BLE deduplicates away -> unknown -> away, so there is no new updatePresence call.
+    app.ble.state = .away
+    app.readingsChanged()
+    app.readingsChanged()
+    checkLockEffects(app, ["lost"], "reconfirmed departure after zone exit")
+}
+
+do {
+    let app = zoneApp(inside: true)
+    depart(app)
+    app.ble.state = .unknown
+    app.presenceUncertain()
+    app.safeZone.suppressesLock = false
+    app.safeZoneChanged()
+    app.ble.state = .near
+    app.readingsChanged()
+    check(app.deferredDeparture == nil, "arrival during uncertainty cancels the pending lock")
+    app.safeZoneChanged()
+    checkLockEffects(app, [], "recovery after zone exit")
+}
+
+do {
+    let app = zoneApp(inside: true)
+    depart(app)
+    // The lock notification can lag behind a user or system lock.
+    app.defaultLocked = true
+    app.safeZone.suppressesLock = false
+    app.safeZoneChanged()
+    app.defaultLocked = false
+    app.safeZoneChanged()
+    check(app.deferredDeparture == nil, "consume a departure that is already locked at release")
+    checkLockEffects(app, [], "screen locked before release")
+}
+
+do {
+    let (app, timer) = pendingApp()
+    app.safeZone.suppressesLock = true
+    depart(app)
+    timer.fire()
+    check(!timer.isValid && app.pendingUnlock == nil && app.passwordReads == 0,
+          "a zone exception cannot preserve a pending unlock after departure")
+    checkNoSubmission(app, "departure inside a safe zone")
+}
+
+let deferredCancellations: [(String, (AppRuntime) -> Void)] = [
+    ("sleep", { $0.onSystemSleep() }),
+    ("explicit lock", { app in
+        app.lockNow()
+        check(app.manualLock && app.lockCalls == 1, "manual lock proceeds despite the pending departure")
+    }),
+    ("system lock", { $0.onLock() }),
+    ("system unlock", { $0.onUnlock() }),
+    ("rule replacement", { $0.applyDeviceRule(replacement) }),
+    ("lock disabled", { app in
+        let item = NSMenuItem()
+        item.tag = app.ble.LOCK_DISABLED
+        app.setLockRSSI(item)
+    }),
+    ("return with unlock disabled", { app in
+        app.ble.unlockRSSI = app.ble.UNLOCK_DISABLED
+        app.ble.state = .near
+        app.updatePresence(presence: true, reason: "close")
+    }),
+]
+for (label, cancel) in deferredCancellations {
+    let app = zoneApp(inside: true)
+    depart(app)
+    cancel(app)
+    check(app.deferredDeparture == nil, "drop pending departure: \(label)")
+    let lockCalls = app.lockCalls
+    app.safeZone.suppressesLock = false
+    app.safeZoneChanged()
+    check(app.lockCalls == lockCalls, "no deferred lock after cancellation: \(label)")
+    check(app.notifications.isEmpty && app.scripts.isEmpty, "no departure side effects: \(label)")
+}
+
+for inside in [false, true] {
+    let app = zoneApp(inside: inside)
+    app.ble.lockRSSI = app.ble.LOCK_DISABLED
+    depart(app)
+    check(app.deferredDeparture == nil, "disabled locking never queues a departure")
+    checkLockEffects(app, [], "disabled locking")
+    app.lockNow()
+    check(app.manualLock && app.lockCalls == 1 && app.pauseCalls == 1, "manual lock bypasses both automatic guards")
+    check(app.notifications.isEmpty && app.scripts.isEmpty, "manual lock has no automatic departure events")
+
+    let locked = zoneApp(inside: inside)
+    locked.defaultLocked = true
+    depart(locked)
+    check(locked.deferredDeparture == nil, "an already locked screen needs no deferral")
+    checkLockEffects(locked, [], "already locked")
+}
+
+for sleeping in [true, false] {
+    let app = zoneApp(inside: false)
+    app.defaultLocked = true
+    app.displaySleep = sleeping
+    for inside in [true, false, true] {
+        app.safeZone.suppressesLock = inside
+        app.safeZoneChanged()
+    }
+    check(wakeRequests == 0 && app.wakeTimer == nil, "location does not wake the display")
+    check(app.pendingUnlock == nil && app.passwordReads == 0, "location does not attempt to unlock")
+    checkNoSubmission(app, "location-only changes")
 }
 
 func typeSyntheticText(_ app: AppRuntime) -> Bool {

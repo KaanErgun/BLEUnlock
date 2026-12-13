@@ -1,0 +1,2 @@
+"NSLocationUsageDescription" = "BLEUnlock は位置情報を使用して安全エリアを設定し、Mac がエリア内にあるときに自動ロックを一時停止します。";
+"NSLocationWhenInUseUsageDescription" = "BLEUnlock は位置情報を使用して安全エリアを設定し、Mac がエリア内にあるときに自動ロックを一時停止します。";

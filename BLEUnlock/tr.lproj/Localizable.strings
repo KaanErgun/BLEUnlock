@@ -78,3 +78,27 @@
 "rule_group" = "Grup";
 "rule_no_devices" = "Yakında başka cihaz bulunamadı.";
 "rule_unnamed" = "İsimsiz cihaz";
+
+"zone_title" = "Güvenli bölge";
+"zone_setup" = "Ayarla…";
+"zone_use" = "Bu konumu kullan";
+"zone_center" = "Merkez";
+"zone_accuracy" = "Doğruluk";
+"zone_radius" = "Yarıçap";
+"zone_lock" = "Bölgede otomatik kilitle";
+"zone_remove" = "Bölgeyi kaldır";
+"zone_confirm" = "Güvenli bölge kaldırılsın mı?";
+"zone_normal" = "Normal kilitleme kuralları geçerli.";
+"zone_paused" = "Burada otomatik kilitleme duraklatıldı";
+"zone_inside" = "Bölge içinde";
+"zone_outside" = "Bölge dışında";
+"zone_checking" = "Konum belirleniyor…";
+"zone_uncertain" = "Konum belirsiz";
+"zone_denied" = "Sistem Ayarları → Gizlilik ve Güvenlik → Konum Servisleri bölümünde BLEUnlock’a konum izni verin.";
+"zone_unavailable" = "Güncel konum alınamadı. Yeniden deneyin.";
+"zone_precise" = "En az doğruluk değeri kadar bir yarıçap seçin veya konumu yeniden ölçün.";
+"zone_help" = "Bu seçenek kapalıyken otomatik kilitleme yalnızca Mac’in bölgede olduğu doğrulandığında duraklar. Elle kilitleme ve kilit açma kuralları değişmez.";
+"zone_privacy" = "Bölge bu Mac’te saklanır. BLEUnlock konum geçmişinizi kaydetmez.";
+"zone_warning" = "Cihazlarınız zaten uzaktaysa normal kilitleme kuralları devreye girdiğinde Mac hemen kilitlenebilir.";
+"zone_invalid" = "Kayıtlı bölge okunamadı. Bölgeyi yeniden ayarlayın.";
+"zone_distance" = "Merkeze uzaklık";

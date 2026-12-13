@@ -11,13 +11,14 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "BLEUnlock"
+LOCATION_KEYS = {"NSLocationUsageDescription", "NSLocationWhenInUseUsageDescription"}
 
 
 def fail(message):
     raise ValueError(message)
 
 
-def string_keys(path):
+def string_table(path):
     subprocess.check_output(["plutil", "-lint", str(path)], stderr=subprocess.STDOUT)
     data = plistlib.loads(subprocess.check_output([
         "plutil", "-convert", "xml1", "-o", "-", str(path)
@@ -26,7 +27,7 @@ def string_keys(path):
         isinstance(key, str) and isinstance(value, str) for key, value in data.items()
     ):
         fail(f"{path.relative_to(ROOT)}: expected a string dictionary")
-    return set(data)
+    return data
 
 
 def require_keys(label, actual, expected):
@@ -35,14 +36,28 @@ def require_keys(label, actual, expected):
         fail(f"{label}: missing={sorted(missing)}, extra={sorted(extra)}")
 
 
+def check_location_usage(locales):
+    fallback = plistlib.loads((APP / "Info.plist").read_bytes())
+    for locale in locales:
+        path = locale / "InfoPlist.strings"
+        table = string_table(path)
+        require_keys(str(path.relative_to(ROOT)), set(table), LOCATION_KEYS)
+        for key in LOCATION_KEYS:
+            if not table[key].strip():
+                fail(f"{path.relative_to(ROOT)}: empty {key}")
+            if locale.name == "Base.lproj" and fallback.get(key) != table[key]:
+                fail(f"Info.plist: {key} must match Base.lproj/InfoPlist.strings")
+
+
 def main():
     locales = sorted(APP.glob("*.lproj"))
-    base = string_keys(APP / "Base.lproj/Localizable.strings")
+    check_location_usage(locales)
+    base = set(string_table(APP / "Base.lproj/Localizable.strings"))
     if not base:
         fail("Base Localizable.strings has no keys")
     for locale in locales:
         path = locale / "Localizable.strings"
-        require_keys(str(path.relative_to(ROOT)), string_keys(path), base)
+        require_keys(str(path.relative_to(ROOT)), set(string_table(path)), base)
 
     references = set()
     for path in APP.rglob("*.swift"):
@@ -64,9 +79,10 @@ def main():
     for locale in locales:
         if locale.name != "Base.lproj":
             path = locale / "AboutBox.strings"
-            require_keys(str(path.relative_to(ROOT)), string_keys(path), about_keys)
+            require_keys(str(path.relative_to(ROOT)), set(string_table(path)), about_keys)
 
-    print(f"l10n: {len(locales)} locales, {len(base)} keys, {len(about_keys)} AboutBox keys")
+    print(f"l10n: {len(locales)} locales, {len(base)} keys, {len(about_keys)} AboutBox keys, "
+          f"{len(LOCATION_KEYS)} location permission keys")
 
 
 if __name__ == "__main__":

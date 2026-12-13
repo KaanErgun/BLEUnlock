@@ -232,6 +232,21 @@ private struct StatusPanel: View {
                        wakeOff && ble.unlockRSSI != ble.UNLOCK_DISABLED ? "\(t("panel_off")) · \(value)" : value,
                        app.unlockRSSIMenu)
             }
+            card {
+                Button { model.perform(app.showZoneEditor) } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: app.safeZone.suppressesLock ? "location.fill" : "location")
+                            .foregroundColor(accent).frame(width: 18)
+                        Text(t("zone_title"))
+                        Spacer(minLength: 4)
+                        Text(app.safeZone.summary)
+                            .foregroundColor(app.safeZone.suppressesLock ? .orange : .secondary)
+                            .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                        Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+                    }
+                    .frame(minHeight: 38).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+            }
             Text(t("panel_signal_hint")).font(.caption).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

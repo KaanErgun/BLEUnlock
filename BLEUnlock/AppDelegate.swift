@@ -29,6 +29,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     let prefs = UserDefaults.standard
     var displaySleep = false
     var systemSleep = false
+    let safeZone = SafeZoneMonitor()
+    var zoneWindow: NSWindow?
+    var deferredDeparture: String? {
+        didSet {
+            if (oldValue == nil) != (deferredDeparture == nil) { safeZone.editorChanged?() }
+        }
+    }
     var ruleWindow: NSWindow?
     var ruleEditorChanged: (() -> Void)?
     var ruleNames: [String: String] = [:]
@@ -146,6 +153,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func readingsChanged() {
+        // The radio can return to away via unknown without a second departure event.
+        if deferredDeparture != nil { safeZoneChanged() }
         let ids = monitoredIDs
         var iconOn = ble.presence
         if invalidRule {
@@ -304,9 +313,38 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
     }
 
+    func performAutomaticLock(_ reason: String) {
+        pauseNowPlaying()
+        lockOrSaveScreen()
+        notifyUser(reason)
+        runScript(reason)
+    }
+
+    func handleDeparture(_ reason: String) {
+        deferredDeparture = nil
+        guard !systemSleep, ble.lockRSSI != ble.LOCK_DISABLED, !isScreenLocked() else { return }
+        if safeZone.suppressesLock {
+            deferredDeparture = reason
+        } else {
+            performAutomaticLock(reason)
+        }
+    }
+
+    func safeZoneChanged() {
+        panelChanged?()
+        guard let reason = deferredDeparture else { return }
+        switch ble.state {
+        case .near: deferredDeparture = nil
+        case .unknown: break
+        case .away:
+            if !safeZone.suppressesLock { handleDeparture(reason) }
+        }
+    }
+
     func updatePresence(presence: Bool, reason: String) {
         panelChanged?()
         if presence {
+            deferredDeparture = nil
             if ble.unlockRSSI != ble.UNLOCK_DISABLED {
                 if let un = userNotification {
                     NSUserNotificationCenter.default.removeDeliveredNotification(un)
@@ -317,12 +355,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             }
         } else {
             cancelWakeAttempts()
-            if (!isScreenLocked() && ble.lockRSSI != ble.LOCK_DISABLED) {
-                pauseNowPlaying()
-                lockOrSaveScreen()
-                notifyUser(reason)
-                runScript(reason)
-            }
+            handleDeparture(reason)
             manualLock = false
         }
     }
@@ -449,6 +482,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             lockLogger.info("system_wake_ready")
             NSApp.setActivationPolicy(.accessory) // Hide Dock icon again
             self.systemSleep = false
+            self.safeZone.resume()
             self.ble.resumeMonitoring()
         })
     }
@@ -458,6 +492,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         systemSleep = true
         systemWakeTimer?.invalidate()
         cancelWakeAttempts()
+        deferredDeparture = nil
+        safeZone.suspend()
         ble.suspendMonitoring()
         // Set activation policy to regular, so the CBCentralManager can scan for peripherals
         // when the Bluetooth will become on again.
@@ -466,6 +502,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func onUnlock() {
+        deferredDeparture = nil
         cancelWakeAttempts()
         unlockLogger.info("unlock_ok source=notification")
         Timer.scheduledTimer(withTimeInterval: 2, repeats: false, block: { _ in
@@ -484,6 +521,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func onLock() {
+        deferredDeparture = nil
         lockLogger.info("lock_verified source=notification")
     }
 
@@ -537,6 +575,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     func applyDeviceRule(_ config: DeviceRuleStore.Configuration?) {
         ruleNames = config?.names ?? [:]
         if ble.rule != config?.rule {
+            deferredDeparture = nil
             cancelWakeAttempts()
             lastRSSI = nil
             ble.startMonitoring(config?.rule)
@@ -663,6 +702,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func setLockRSSI(_ menuItem: NSMenuItem) {
         let value = menuItem.tag
         prefs.set(value, forKey: "lockRSSI")
+        if value == ble.LOCK_DISABLED { deferredDeparture = nil }
         ble.lockRSSI = value
     }
     
@@ -726,6 +766,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func lockNow() {
+        deferredDeparture = nil
         cancelWakeAttempts()
         guard !isScreenLocked() else { return }
         manualLock = true
@@ -757,6 +798,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
         if #available(macOS 12, *) {
             mainMenu.addItem(withTitle: t("rule_edit"), action: #selector(showRuleEditor), keyEquivalent: "")
+            mainMenu.addItem(withTitle: t("zone_title"), action: #selector(showZoneEditor), keyEquivalent: "")
         }
         item = mainMenu.addItem(withTitle: t("device"), action: nil, keyEquivalent: "")
         item.submenu = deviceMenu
@@ -873,6 +915,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             ble.proximityTimeout = Double(lockDelay)
         }
 
+        safeZone.changed = { [weak self] in self?.safeZoneChanged() }
+        safeZone.resume()
         loadDeviceRule()
         NSUserNotificationCenter.default.delegate = self
 
@@ -901,6 +945,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
     
     func applicationWillTerminate(_ aNotification: Notification) {
+        deferredDeparture = nil
+        safeZone.suspend()
         cancelWakeAttempts()
     }
 }

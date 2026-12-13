@@ -1,0 +1,240 @@
+import CoreLocation
+import Foundation
+
+// No CLLocationManager is created. Only the coordinates and distance calculation use Core Location.
+final class TestZoneSource: ZoneSource {
+    var authorized = true
+    var received: ((CLLocation?) -> Void)?
+    var authorizationChanged: (() -> Void)?
+    var requests: [Bool] = []
+    var stops = 0
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func request(mayPrompt: Bool) { requests.append(mayPrompt) }
+    func stop() { stops += 1 }
+
+    func authorize(_ value: Bool) {
+        authorized = value
+        authorizationChanged?()
+    }
+
+    func fix(latitude: Double = 0, longitude: Double = 0, accuracy: Double = 10,
+             age: Double = 0) -> CLLocation {
+        CLLocation(coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude),
+                   altitude: 0, horizontalAccuracy: accuracy, verticalAccuracy: -1,
+                   timestamp: now.addingTimeInterval(-age))
+    }
+}
+
+var checks = 0
+func check(_ condition: Bool, _ message: String) {
+    guard condition else { fatalError(message) }
+    checks += 1
+}
+
+let zone = SafeZone(latitude: 0, longitude: 0, accuracy: 10)
+let lockInside = SafeZone(latitude: 0, longitude: 0, accuracy: 10, lockInside: true)
+
+func withMonitor(_ initial: SafeZone? = nil, corrupt: Bool = false,
+                 test: (SafeZoneMonitor, TestZoneSource, UserDefaults) throws -> Void) throws {
+    let suite = "BLEUnlock.SafeZoneMonitor.Tests." + UUID().uuidString
+    guard let prefs = UserDefaults(suiteName: suite) else { fatalError("Cannot create test suite") }
+    defer { prefs.removePersistentDomain(forName: suite) }
+    if let initial = initial { try SafeZoneStore.save(initial, to: prefs) }
+    if corrupt { prefs.set(Data("invalid".utf8), forKey: "safeZone.v1") }
+    let source = TestZoneSource()
+    let monitor = SafeZoneMonitor(prefs: prefs, source: source, now: { source.now })
+    check(source.requests.isEmpty, "Construction must not request a location")
+    monitor.resume()
+    try test(monitor, source, prefs)
+}
+
+try withMonitor { monitor, source, prefs in
+    source.authorize(false)
+    check(source.requests.isEmpty && monitor.status == .unconfigured, "No automatic request without a zone")
+    check(!monitor.suppressesLock && monitor.location == nil, "Fresh installation locks normally")
+
+    var completions: [ZoneStatus] = []
+    var candidate: CLLocation?
+    func capture() {
+        monitor.useCurrentLocation { location, status in
+            candidate = location
+            completions.append(status)
+        }
+    }
+    capture()
+    check(source.requests == [true], "Only user action may trigger a permission prompt")
+    source.authorize(false)
+    check(completions == [.denied] && candidate == nil, "Permission denied during capture")
+    source.authorize(true)
+    check(source.requests == [true], "Permission restoration alone cannot start tracking without a zone")
+
+    capture()
+    let beforeCancel = source.stops
+    monitor.cancelCapture()
+    source.received?(source.fix())
+    check(source.stops > beforeCancel && completions == [.denied], "Discard callbacks after cancellation")
+    check(monitor.location == nil && monitor.zone == nil, "Cancel leaves no candidate or saved zone")
+
+    capture()
+    source.received?(source.fix(accuracy: -1))
+    check(completions.last == .unavailable && candidate == nil, "Invalid capture is not a usable center")
+    capture()
+    source.received?(source.fix())
+    check(candidate != nil && monitor.zone == nil && !monitor.suppressesLock, "Preview does not activate a zone")
+    check(try SafeZoneStore.load(from: prefs) == nil, "Preview is not persisted")
+    monitor.cancelCapture()
+    check(monitor.location == nil && monitor.status == .unconfigured, "Closing the preview clears the location")
+
+    capture()
+    source.received?(source.fix())
+    guard let center = candidate else { fatalError("Missing synthetic center") }
+    try monitor.save(SafeZone(latitude: center.coordinate.latitude, longitude: center.coordinate.longitude,
+                              accuracy: center.horizontalAccuracy))
+    check(try SafeZoneStore.load(from: prefs) == zone, "Persist only the confirmed center")
+    check(source.requests.last == false, "Save requests a silent refresh")
+    source.received?(source.fix())
+    check(monitor.status == .inside && monitor.suppressesLock, "A confirmed center suppresses auto-lock by default")
+}
+
+try withMonitor(zone) { monitor, source, prefs in
+    monitor.resume()
+    check(source.requests == [false], "One silent request on startup")
+    check(monitor.status == .checking && !monitor.suppressesLock, "Wait for a verified fix")
+    source.received?(source.fix(accuracy: 200))
+    check(monitor.status == .inside && monitor.distance == 0, "Accuracy circle touches the radius from inside")
+    source.received?(source.fix(longitude: 0.002, accuracy: 40))
+    check(monitor.status == .uncertain && !monitor.suppressesLock, "Accuracy circle overlaps the boundary")
+    source.received?(source.fix(longitude: 0.002))
+    check(monitor.status == .outside && !monitor.suppressesLock, "Confirmed outside")
+    source.received?(source.fix())
+    monitor.useCurrentLocation { _, _ in fatalError("Cancelled editor received a candidate") }
+    monitor.cancelCapture()
+    source.received?(source.fix(longitude: 0.01))
+    check(monitor.zone == zone && monitor.status == .outside, "Cancelling the editor preserves active tracking")
+
+    source.received?(source.fix())
+    let count = source.requests.count
+    try monitor.save(lockInside)
+    check(!monitor.suppressesLock && monitor.location == nil, "Enabling locking discards the cached fix")
+    source.received?(source.fix())
+    source.authorize(true)
+    check(source.requests.count == count && monitor.location == nil, "No tracking while locking is enabled")
+    try monitor.save(zone)
+    check(source.requests.count == count + 1 && source.requests.last == false, "Resume silent tracking")
+    source.received?(source.fix())
+    check(monitor.suppressesLock, "New measurement restores the exception")
+
+    try monitor.save(nil)
+    source.received?(source.fix())
+    check(try SafeZoneStore.load(from: prefs) == nil, "Delete the persisted zone")
+    check(monitor.zone == nil && monitor.location == nil && monitor.distance == nil, "Delete the in-memory location")
+    check(monitor.status == .unconfigured && !monitor.suppressesLock, "Late callback cannot restore deleted zone")
+}
+
+try withMonitor(lockInside) { monitor, source, _ in
+    check(source.requests.isEmpty && !monitor.suppressesLock, "No startup request when inside locking is enabled")
+    monitor.suspend()
+    monitor.resume()
+    check(source.requests.isEmpty, "No wake request when tracking is unnecessary")
+}
+
+try withMonitor(zone) { monitor, source, _ in
+    let unusable: [CLLocation?] = [nil, source.fix(accuracy: -1), source.fix(accuracy: .nan),
+                                   source.fix(latitude: 91), source.fix(longitude: -181),
+                                   source.fix(age: -1), source.fix(age: 120)]
+    for bad in unusable {
+        source.received?(source.fix())
+        check(monitor.suppressesLock, "Valid fix before failure")
+        source.received?(bad)
+        check(monitor.status == .unavailable && !monitor.suppressesLock && monitor.location == nil,
+              "Unusable fix removes previous exception")
+    }
+    source.received?(source.fix())
+    source.now.addTimeInterval(119.99)
+    check(monitor.suppressesLock, "Fresh until the expiry instant")
+    source.now.addTimeInterval(0.01)
+    check(monitor.status == .unavailable && !monitor.suppressesLock, "Expiry is enforced even before timer delivery")
+
+    let beforeRevocation = source.fix()
+    source.received?(beforeRevocation)
+    source.now.addTimeInterval(5)
+    source.authorize(false)
+    check(monitor.status == .denied && !monitor.suppressesLock && monitor.location == nil, "Permission revoked")
+    source.received?(source.fix())
+    check(monitor.status == .denied && !monitor.suppressesLock, "Ignore callbacks while unauthorized")
+    source.authorize(true)
+    check(source.requests == [false, false] && monitor.status == .checking, "Permission restored without a new prompt")
+    source.received?(beforeRevocation)
+    check(monitor.status == .unavailable && !monitor.suppressesLock, "Reject cached location from before revocation")
+    source.received?(source.fix())
+    check(monitor.suppressesLock, "Fresh location after permission restoration")
+}
+
+try withMonitor(zone) { monitor, source, _ in
+    let earlierCenter = source.fix()
+    source.received?(earlierCenter)
+    source.now.addTimeInterval(2)
+    source.received?(source.fix(longitude: 0.01))
+    check(monitor.status == .outside, "Latest location confirms departure")
+    source.received?(earlierCenter)
+    check(monitor.status == .unavailable && !monitor.suppressesLock, "An older fix cannot reverse a departure")
+    source.received?(earlierCenter)
+    check(monitor.location == nil && !monitor.suppressesLock, "A rejected fix cannot lower the timestamp cutoff")
+    source.now.addTimeInterval(2)
+    source.received?(source.fix())
+    check(monitor.suppressesLock, "A genuinely newer center measurement can confirm reentry")
+}
+
+try withMonitor(zone) { monitor, source, _ in
+    let old = source.fix()
+    source.received?(old)
+    var results: [ZoneStatus] = []
+    monitor.useCurrentLocation { _, status in results.append(status) }
+    monitor.suspend()
+    check(results == [.unavailable] && !monitor.suppressesLock, "Sleep cancels capture and suspends exception")
+    source.received?(source.fix())
+    let requests = source.requests
+    monitor.useCurrentLocation { _, status in results.append(status) }
+    check(source.requests == requests && results == [.unavailable, .unavailable], "No requests during sleep")
+    check(monitor.location == nil, "No location retained during sleep")
+
+    source.now.addTimeInterval(15)
+    monitor.resume()
+    check(source.requests == requests + [false] && !monitor.suppressesLock, "Wake triggers one silent refresh")
+    source.received?(old)
+    check(monitor.location == nil && !monitor.suppressesLock, "A recent pre-sleep fix is invalid on wake")
+    source.received?(source.fix(age: 1))
+    check(!monitor.suppressesLock, "A fix from the sleep interval is invalid")
+    source.received?(source.fix())
+    check(monitor.suppressesLock, "Post-wake measurement restores the exception")
+}
+
+try withMonitor(corrupt: true) { monitor, source, _ in
+    check(source.requests.isEmpty && monitor.invalidRecord && monitor.status == .invalid, "Malformed data is visible")
+    check(!monitor.suppressesLock, "Corrupt data cannot suppress locking")
+    try monitor.save(zone)
+    check(!monitor.invalidRecord && monitor.status == .checking, "Saving a new zone repairs malformed data")
+    source.received?(source.fix())
+    check(monitor.suppressesLock, "Repaired zone works after a fresh fix")
+}
+
+try withMonitor(zone) { monitor, source, _ in
+    var changes = 0
+    var editorChanges = 0
+    monitor.changed = { changes += 1 }
+    monitor.editorChanged = { editorChanges += 1 }
+    // The real run-loop timer must notify both observers even without a subsequent fix.
+    source.received?(source.fix(age: 119.9))
+    check(monitor.suppressesLock, "Recent enough for a short-lived exception")
+    let count = changes
+    let editorCount = editorChanges
+    let deadline = Date().addingTimeInterval(1)
+    while monitor.location != nil && Date() < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+    check(monitor.location == nil && monitor.status == .unavailable && !monitor.suppressesLock, "Expiry clears the fix")
+    check(changes > count && editorChanges > editorCount, "Expiry reaches lock and editor observers")
+}
+
+print("SafeZoneMonitor: \(checks) checks passed (synthetic location source)")

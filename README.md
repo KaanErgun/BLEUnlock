@@ -95,6 +95,26 @@ To return to a single device, remove the extra devices and empty groups, then sa
 **Cancel** discards edits. If a saved rule cannot be read, open the editor and save a
 new one to resume monitoring.
 
+### Safe zone on macOS 12 or later
+
+Open **Status → Safe zone** at the place you want to use. Click **Use current location**
+to request location access. Check the center and reported accuracy, choose a radius
+from 50 to 2,000 meters and click **Save**. The initial radius is 200 meters.
+BLEUnlock stores one zone on this Mac and keeps no location history.
+
+**Auto-lock inside this zone** starts off. BLEUnlock pauses automatic locking only
+when the distance from the center plus the current horizontal accuracy fits inside
+the radius. The app requests a location once a minute while the exception is active
+and refreshes it after wake. It uses the most recent valid measurement, so a boundary
+crossing may take time to detect. Missing permission, an error, a measurement at
+least two minutes old or an uncertain boundary restores normal locking.
+
+If your devices are still away, leaving the zone, removing it or turning on
+**Auto-lock inside this zone** can lock the Mac immediately. Bringing the required
+devices back cancels a pending lock. **Lock Screen Now** always works. Entering the
+zone never unlocks the Mac. To stop checking location, remove the zone or turn on
+**Auto-lock inside this zone**.
+
 ## Options
 
 Option | Description

@@ -28,6 +28,10 @@
 	<string>BLEUnlock uses Bluetooth to detect devices.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2019-2022 Takeshi Sone. MIT Licensed.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>BLEUnlock uses your location to set up a safe zone and pause automatic locking while your Mac is inside it.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>BLEUnlock uses your location to set up a safe zone and pause automatic locking while your Mac is inside it.</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>

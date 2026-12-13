@@ -78,3 +78,27 @@
 "rule_group" = "Gruppe";
 "rule_no_devices" = "Ingen andre enheder fundet i nærheden.";
 "rule_unnamed" = "Enhed uden navn";
+
+"zone_title" = "Sikker zone";
+"zone_setup" = "Indstil…";
+"zone_use" = "Brug aktuel placering";
+"zone_center" = "Centrum";
+"zone_accuracy" = "Nøjagtighed";
+"zone_radius" = "Radius";
+"zone_lock" = "Lås automatisk i zonen";
+"zone_remove" = "Fjern zone";
+"zone_confirm" = "Vil du fjerne den sikre zone?";
+"zone_normal" = "De normale låseregler gælder.";
+"zone_paused" = "Automatisk låsning er sat på pause her";
+"zone_inside" = "I zonen";
+"zone_outside" = "Uden for zonen";
+"zone_checking" = "Finder placering…";
+"zone_uncertain" = "Usikker placering";
+"zone_denied" = "Giv BLEUnlock adgang til din placering i Systemindstillinger → Anonymitet & sikkerhed → Lokalitetstjenester.";
+"zone_unavailable" = "Kunne ikke finde din aktuelle placering. Prøv igen.";
+"zone_precise" = "Vælg en radius, der mindst svarer til nøjagtigheden, eller mål igen.";
+"zone_help" = "Når denne indstilling er slået fra, sættes automatisk låsning kun på pause, når din Mac med sikkerhed er i zonen. Manuel låsning og reglerne for oplåsning er uændrede.";
+"zone_privacy" = "Zonen gemmes på denne Mac. BLEUnlock gemmer ingen historik over dine bevægelser.";
+"zone_warning" = "Hvis dine enheder allerede er væk, kan de normale låseregler låse din Mac med det samme.";
+"zone_invalid" = "Den gemte zone kunne ikke læses. Indstil den igen.";
+"zone_distance" = "Afstand fra centrum";

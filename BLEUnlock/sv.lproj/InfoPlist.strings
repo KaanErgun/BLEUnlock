@@ -1,0 +1,2 @@
+"NSLocationUsageDescription" = "BLEUnlock använder din plats för att ställa in en trygg zon och pausa automatisk låsning när datorn är i zonen.";
+"NSLocationWhenInUseUsageDescription" = "BLEUnlock använder din plats för att ställa in en trygg zon och pausa automatisk låsning när datorn är i zonen.";

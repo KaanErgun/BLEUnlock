@@ -1,0 +1,2 @@
+"NSLocationUsageDescription" = "BLEUnlock uses your location to set up a safe zone and pause automatic locking while your Mac is inside it.";
+"NSLocationWhenInUseUsageDescription" = "BLEUnlock uses your location to set up a safe zone and pause automatic locking while your Mac is inside it.";

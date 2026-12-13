@@ -1,0 +1,2 @@
+"NSLocationUsageDescription" = "BLEUnlock 使用你的位置来设置安全区域，并在 Mac 位于区域内时暂停自动锁定。";
+"NSLocationWhenInUseUsageDescription" = "BLEUnlock 使用你的位置来设置安全区域，并在 Mac 位于区域内时暂停自动锁定。";

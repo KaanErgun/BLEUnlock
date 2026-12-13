@@ -1,0 +1,245 @@
+import CoreLocation
+import Foundation
+
+// Keep permission prompts confined to an explicit request from the editor.
+protocol ZoneSource: AnyObject {
+    var authorized: Bool { get }
+    var received: ((CLLocation?) -> Void)? { get set }
+    var authorizationChanged: (() -> Void)? { get set }
+    func request(mayPrompt: Bool)
+    func stop()
+}
+
+final class MacZoneSource: NSObject, ZoneSource, CLLocationManagerDelegate {
+    private var manager: CLLocationManager?
+    private var requesting = false
+    private var pendingPermission = false
+    var received: ((CLLocation?) -> Void)?
+    var authorizationChanged: (() -> Void)?
+
+    var authorized: Bool {
+        if #available(macOS 11, *) { return manager?.authorizationStatus == .authorized }
+        return false
+    }
+
+    func request(mayPrompt: Bool) {
+        guard #available(macOS 12, *) else { return }
+        if manager == nil {
+            let source = CLLocationManager()
+            manager = source
+            source.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+            source.delegate = self
+        }
+        guard let manager = manager, !requesting, !pendingPermission else { return }
+        switch manager.authorizationStatus {
+        case .authorized:
+            requesting = true
+            manager.requestLocation()
+        case .notDetermined where mayPrompt:
+            pendingPermission = true
+            manager.requestWhenInUseAuthorization()
+        default:
+            received?(nil)
+        }
+    }
+
+    func stop() {
+        requesting = false
+        pendingPermission = false
+        manager?.delegate = nil
+        manager?.stopUpdatingLocation()
+        manager = nil
+    }
+
+    @available(macOS 11, *)
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        guard self.manager === manager else { return }
+        if manager.authorizationStatus == .notDetermined && pendingPermission { return }
+        pendingPermission = false
+        if !authorized {
+            requesting = false
+            manager.stopUpdatingLocation()
+        }
+        authorizationChanged?()
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard self.manager === manager, requesting else { return }
+        requesting = false
+        received?(locations.last)
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
+        guard self.manager === manager, requesting else { return }
+        requesting = false
+        received?(nil)
+    }
+}
+
+final class SafeZoneMonitor {
+    private let prefs: UserDefaults
+    private let source: ZoneSource
+    private let now: () -> Date
+    private var refreshTimer: Timer?
+    private var expiryTimer: Timer?
+    private var capture: ((CLLocation?, ZoneStatus) -> Void)?
+    private var suspended = true
+    private var earliestSample = Date.distantPast
+    private var failure: ZoneStatus?
+    private(set) var invalidRecord = false
+    private(set) var zone: SafeZone?
+    private(set) var location: CLLocation?
+    var changed: (() -> Void)?
+    var editorChanged: (() -> Void)?
+
+    init(prefs: UserDefaults = .standard, source: ZoneSource = MacZoneSource(),
+         now: @escaping () -> Date = Date.init) {
+        self.prefs = prefs
+        self.source = source
+        self.now = now
+        do { zone = try SafeZoneStore.load(from: prefs) }
+        catch { invalidRecord = true }
+        source.received = { [weak self] sample in self?.receive(sample) }
+        source.authorizationChanged = { [weak self] in
+            guard let self = self, self.tracking || self.capture != nil else { return }
+            if self.source.authorized {
+                self.failure = nil
+                self.source.request(mayPrompt: false)
+            } else {
+                self.earliestSample = self.now()
+                self.receive(nil)
+            }
+        }
+    }
+
+    private var tracking: Bool { !suspended && zone?.lockInside == false }
+
+    var distance: Double? {
+        guard let zone = zone, let location = location else { return nil }
+        return location.distance(from: CLLocation(latitude: zone.latitude, longitude: zone.longitude))
+    }
+
+    var status: ZoneStatus {
+        if invalidRecord { return .invalid }
+        guard let zone = zone else { return .unconfigured }
+        guard tracking else { return .unavailable }
+        guard source.authorized else { return .denied }
+        guard let sample = location, let distance = distance else { return failure ?? .checking }
+        return SafeZonePolicy.status(zone: zone, distance: distance, accuracy: sample.horizontalAccuracy,
+                                     timestamp: sample.timestamp.timeIntervalSince1970,
+                                     now: now().timeIntervalSince1970)
+    }
+
+    var suppressesLock: Bool { SafeZonePolicy.suppressesLock(zone: zone, status: status) }
+
+    func resume() {
+        guard suspended else { return }
+        if earliestSample != .distantPast { earliestSample = now() }
+        suspended = false
+        configure()
+    }
+
+    func suspend() {
+        earliestSample = now()
+        suspended = true
+        stop()
+        let waiting = capture
+        capture = nil
+        waiting?(nil, .unavailable)
+        publish()
+    }
+
+    func useCurrentLocation(_ completion: @escaping (CLLocation?, ZoneStatus) -> Void) {
+        guard !suspended else { completion(nil, .unavailable); return }
+        capture = completion
+        source.request(mayPrompt: true)
+    }
+
+    func cancelCapture() {
+        capture = nil
+        if !tracking { stop() }
+    }
+
+    func save(_ value: SafeZone?) throws {
+        try SafeZoneStore.save(value, to: prefs)
+        guard try SafeZoneStore.load(from: prefs) == value else { throw CocoaError(.fileWriteUnknown) }
+        zone = value
+        invalidRecord = false
+        configure()
+    }
+
+    private func configure() {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        if tracking {
+            // A one-shot request each minute leaves room for a retry before expiry.
+            let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+                self?.source.request(mayPrompt: false)
+            }
+            refreshTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+            source.request(mayPrompt: false)
+        } else {
+            stop()
+        }
+        publish()
+    }
+
+    private func stop() {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        expiryTimer?.invalidate()
+        expiryTimer = nil
+        source.stop()
+        location = nil
+        failure = nil
+    }
+
+    private func receive(_ sample: CLLocation?) {
+        guard !suspended, tracking || capture != nil else { return }
+        expiryTimer?.invalidate()
+        expiryTimer = nil
+        let waiting = capture
+        capture = nil
+        let instant = now()
+        if let sample = sample, source.authorized,
+           CLLocationCoordinate2DIsValid(sample.coordinate),
+           sample.horizontalAccuracy.isFinite, sample.horizontalAccuracy >= 0,
+           sample.timestamp >= earliestSample,
+           SafeZonePolicy.fresh(timestamp: sample.timestamp.timeIntervalSince1970,
+                                now: instant.timeIntervalSince1970) {
+            // Never let an older cached fix override a more recent departure.
+            earliestSample = sample.timestamp
+            location = sample
+            failure = nil
+            let remaining = SafeZonePolicy.maxAge - instant.timeIntervalSince(sample.timestamp)
+            let timer = Timer(timeInterval: remaining, repeats: false) { [weak self] timer in
+                guard let self = self, self.expiryTimer === timer else { return }
+                self.expiryTimer = nil
+                self.location = nil
+                self.failure = .unavailable
+                self.publish()
+            }
+            expiryTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+            waiting?(sample, .inside)
+        } else {
+            if !source.authorized { earliestSample = instant }
+            location = nil
+            failure = source.authorized ? .unavailable : .denied
+            waiting?(nil, failure ?? .unavailable)
+        }
+        publish()
+    }
+
+    private func publish() {
+        changed?()
+        editorChanged?()
+    }
+
+    deinit {
+        refreshTimer?.invalidate()
+        expiryTimer?.invalidate()
+        source.stop()
+    }
+}

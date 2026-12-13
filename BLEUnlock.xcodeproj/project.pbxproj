@@ -15,6 +15,7 @@
 		3D4EE4132279E56900AF9E93 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 3D4EE4122279E56900AF9E93 /* main.m */; };
 		3D4EE4152279E94B00AF9E93 /* MainMenu.xib in Resources */ = {isa = PBXBuildFile; fileRef = 3D4EE4142279E94B00AF9E93 /* MainMenu.xib */; };
 		3D600A37226CC1A40068FB7B /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 3D600A35226CC1A40068FB7B /* Localizable.strings */; };
+		C0DE0000000000000000001F /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000001E /* InfoPlist.strings */; };
 		3D600A5A22701E740068FB7B /* Launcher.app in CopyFiles */ = {isa = PBXBuildFile; fileRef = 3D600A4022701A5A0068FB7B /* Launcher.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3D6070E226DBC68E00EE4E48 /* LEDeviceInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D6070E126DBC68E00EE4E48 /* LEDeviceInfo.swift */; };
 		3D79FD7D226C335100A373C0 /* appleDeviceNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D79FD7C226C335100A373C0 /* appleDeviceNames.swift */; };
@@ -24,6 +25,10 @@
 		3DD4B654226C1C3200451B7B /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD4B653226C1C3200451B7B /* AppDelegate.swift */; };
 		DDE100000000000000000002 /* StatusPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE100000000000000000012 /* StatusPanel.swift */; };
 		DDE100000000000000000001 /* MenuPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE100000000000000000011 /* MenuPolicy.swift */; };
+		C0DE00000000000000000001 /* SafeZonePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000000B /* SafeZonePolicy.swift */; };
+		C0DE00000000000000000002 /* SafeZoneStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000000C /* SafeZoneStore.swift */; };
+		C0DE00000000000000000003 /* SafeZoneMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000000D /* SafeZoneMonitor.swift */; };
+		C0DE00000000000000000004 /* SafeZoneEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE0000000000000000000E /* SafeZoneEditor.swift */; };
 		DDE100000000000000000005 /* RuleEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE100000000000000000015 /* RuleEditor.swift */; };
 		DDE100000000000000000004 /* DeviceRuleStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE100000000000000000014 /* DeviceRuleStore.swift */; };
 		DDE100000000000000000003 /* DeviceRulePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDE100000000000000000013 /* DeviceRulePolicy.swift */; };
@@ -53,18 +58,24 @@
 		3D2FCF07226C99CB007A06E7 /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Images.xcassets; sourceTree = "<group>"; };
 		3D43D0112765FCCB00D15991 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/AboutBox.strings; sourceTree = "<group>"; };
 		3D43D0122765FCCB00D15991 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/Localizable.strings; sourceTree = "<group>"; };
+		C0DE00000000000000000028 /* de */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = de; path = de.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		3D43D0132765FCFD00D15991 /* da */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = da; path = da.lproj/AboutBox.strings; sourceTree = "<group>"; };
 		3D43D0142765FCFD00D15991 /* da */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = da; path = da.lproj/Localizable.strings; sourceTree = "<group>"; };
+		C0DE00000000000000000029 /* da */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = da; path = da.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		3D43D0152765FD1600D15991 /* nb */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = nb; path = nb.lproj/AboutBox.strings; sourceTree = "<group>"; };
 		3D43D0162765FD1600D15991 /* nb */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = nb; path = nb.lproj/Localizable.strings; sourceTree = "<group>"; };
+		C0DE0000000000000000002A /* nb */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = nb; path = nb.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		3D43D0172765FD2800D15991 /* sv */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = sv; path = sv.lproj/AboutBox.strings; sourceTree = "<group>"; };
 		3D43D0182765FD2800D15991 /* sv */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = sv; path = sv.lproj/Localizable.strings; sourceTree = "<group>"; };
+		C0DE0000000000000000002B /* sv */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = sv; path = sv.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		3D4EE40F2279E55A00AF9E93 /* AppDelegate.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AppDelegate.h; sourceTree = "<group>"; };
 		3D4EE4102279E55A00AF9E93 /* AppDelegate.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = AppDelegate.m; sourceTree = "<group>"; };
 		3D4EE4122279E56900AF9E93 /* main.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
 		3D4EE4142279E94B00AF9E93 /* MainMenu.xib */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.xib; path = MainMenu.xib; sourceTree = "<group>"; };
 		3D600A36226CC1A40068FB7B /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Base; path = Base.lproj/Localizable.strings; sourceTree = "<group>"; };
+		C0DE0000000000000000002C /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = Base; path = Base.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		3D600A38226CC1AA0068FB7B /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/Localizable.strings; sourceTree = "<group>"; };
+		C0DE0000000000000000002D /* ja */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ja; path = ja.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		3D600A4022701A5A0068FB7B /* Launcher.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Launcher.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3D600A4922701A5C0068FB7B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		3D600A4A22701A5C0068FB7B /* Launcher.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Launcher.entitlements; sourceTree = "<group>"; };
@@ -79,6 +90,10 @@
 		3DD4B653226C1C3200451B7B /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		DDE100000000000000000012 /* StatusPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusPanel.swift; sourceTree = "<group>"; };
 		DDE100000000000000000011 /* MenuPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPolicy.swift; sourceTree = "<group>"; };
+		C0DE0000000000000000000B /* SafeZonePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafeZonePolicy.swift; sourceTree = "<group>"; };
+		C0DE0000000000000000000C /* SafeZoneStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafeZoneStore.swift; sourceTree = "<group>"; };
+		C0DE0000000000000000000D /* SafeZoneMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafeZoneMonitor.swift; sourceTree = "<group>"; };
+		C0DE0000000000000000000E /* SafeZoneEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafeZoneEditor.swift; sourceTree = "<group>"; };
 		DDE100000000000000000015 /* RuleEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleEditor.swift; sourceTree = "<group>"; };
 		DDE100000000000000000014 /* DeviceRuleStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceRuleStore.swift; sourceTree = "<group>"; };
 		DDE100000000000000000013 /* DeviceRulePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceRulePolicy.swift; sourceTree = "<group>"; };
@@ -91,8 +106,10 @@
 		3DD4B668226C1E3700451B7B /* login.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = login.framework; path = ../../../../System/Library/PrivateFrameworks/login.framework; sourceTree = "<group>"; };
 		B1EFF91422E010F50010DB0A /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/AboutBox.strings"; sourceTree = "<group>"; };
 		B1EFF91622E010F50010DB0A /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/Localizable.strings"; sourceTree = "<group>"; };
+		C0DE0000000000000000002E /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hans"; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		F749D28C277515C600C78C28 /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/AboutBox.strings; sourceTree = "<group>"; };
 		F749D28D277515C600C78C28 /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/Localizable.strings; sourceTree = "<group>"; };
+		C0DE0000000000000000002F /* tr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = tr; path = tr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -154,6 +171,7 @@
 				3D95379322784D550017D8B9 /* AboutBox.swift */,
 				3D953799227853E20017D8B9 /* AboutBox.xib */,
 				3D600A35226CC1A40068FB7B /* Localizable.strings */,
+				C0DE0000000000000000001E /* InfoPlist.strings */,
 				3DD4B665226C1DF200451B7B /* BLE.swift */,
 				F10000000000000000000012 /* RSSIPolicy.swift */,
 				F10000000000000000000011 /* UnlockPolicy.swift */,
@@ -161,6 +179,10 @@
 				3DD4B653226C1C3200451B7B /* AppDelegate.swift */,
 				DDE100000000000000000012 /* StatusPanel.swift */,
 				DDE100000000000000000011 /* MenuPolicy.swift */,
+				C0DE0000000000000000000B /* SafeZonePolicy.swift */,
+				C0DE0000000000000000000C /* SafeZoneStore.swift */,
+				C0DE0000000000000000000D /* SafeZoneMonitor.swift */,
+				C0DE0000000000000000000E /* SafeZoneEditor.swift */,
 				DDE100000000000000000015 /* RuleEditor.swift */,
 				DDE100000000000000000014 /* DeviceRuleStore.swift */,
 				DDE100000000000000000013 /* DeviceRulePolicy.swift */,
@@ -305,6 +327,7 @@
 			files = (
 				3D2FCF08226C99CB007A06E7 /* Images.xcassets in Resources */,
 				3D600A37226CC1A40068FB7B /* Localizable.strings in Resources */,
+				C0DE0000000000000000001F /* InfoPlist.strings in Resources */,
 				3D953797227853E20017D8B9 /* AboutBox.xib in Resources */,
 				3DD4B659226C1C3400451B7B /* MainMenu.xib in Resources */,
 			);
@@ -349,6 +372,10 @@
 				3DD4B654226C1C3200451B7B /* AppDelegate.swift in Sources */,
 				DDE100000000000000000002 /* StatusPanel.swift in Sources */,
 				DDE100000000000000000001 /* MenuPolicy.swift in Sources */,
+				C0DE00000000000000000001 /* SafeZonePolicy.swift in Sources */,
+				C0DE00000000000000000002 /* SafeZoneStore.swift in Sources */,
+				C0DE00000000000000000003 /* SafeZoneMonitor.swift in Sources */,
+				C0DE00000000000000000004 /* SafeZoneEditor.swift in Sources */,
 				DDE100000000000000000005 /* RuleEditor.swift in Sources */,
 				DDE100000000000000000004 /* DeviceRuleStore.swift in Sources */,
 				DDE100000000000000000003 /* DeviceRulePolicy.swift in Sources */,
@@ -379,6 +406,21 @@
 				F749D28D277515C600C78C28 /* tr */,
 			);
 			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		C0DE0000000000000000001E /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				C0DE0000000000000000002C /* Base */,
+				C0DE0000000000000000002D /* ja */,
+				C0DE0000000000000000002E /* zh-Hans */,
+				C0DE00000000000000000028 /* de */,
+				C0DE00000000000000000029 /* da */,
+				C0DE0000000000000000002A /* nb */,
+				C0DE0000000000000000002B /* sv */,
+				C0DE0000000000000000002F /* tr */,
+			);
+			name = InfoPlist.strings;
 			sourceTree = "<group>";
 		};
 		3D953799227853E20017D8B9 /* AboutBox.xib */ = {

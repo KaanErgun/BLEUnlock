@@ -78,3 +78,27 @@
 "rule_group" = "Group";
 "rule_no_devices" = "No other devices found nearby.";
 "rule_unnamed" = "Unnamed device";
+
+"zone_title" = "Safe zone";
+"zone_setup" = "Set up…";
+"zone_use" = "Use current location";
+"zone_center" = "Center";
+"zone_accuracy" = "Accuracy";
+"zone_radius" = "Radius";
+"zone_lock" = "Auto-lock inside this zone";
+"zone_remove" = "Remove zone";
+"zone_confirm" = "Remove the safe zone?";
+"zone_normal" = "Normal lock rules apply.";
+"zone_paused" = "Auto-lock paused here";
+"zone_inside" = "Inside";
+"zone_outside" = "Outside";
+"zone_checking" = "Locating…";
+"zone_uncertain" = "Location uncertain";
+"zone_denied" = "Allow BLEUnlock to access your location in System Settings → Privacy & Security → Location Services.";
+"zone_unavailable" = "Could not get a current location. Try again.";
+"zone_precise" = "Choose a radius at least as large as the accuracy or try another reading.";
+"zone_help" = "When this switch is off, automatic locking pauses only while the Mac is confirmed inside. Manual locking and unlocking rules stay the same.";
+"zone_privacy" = "The zone is stored on this Mac. BLEUnlock never saves a history of your movements.";
+"zone_warning" = "If your devices are already away, normal locking may lock this Mac immediately.";
+"zone_invalid" = "The saved zone could not be read. Set it up again.";
+"zone_distance" = "Distance from center";

@@ -13,7 +13,8 @@ app_methods = [
     "applyDeviceRule", "presenceUncertain", "updatePresence", "onDisplayWake",
     "onDisplaySleep", "onSystemSleep", "onSystemWake", "onUnlock",
     "toggleWakeOnProximity", "toggleWakeWithoutUnlocking", "setUnlockRSSI",
-    "lockNow", "checkAccessibility",
+    "lockNow", "checkAccessibility", "onLock", "setLockRSSI",
+    "safeZoneChanged", "handleDeparture", "performAutomaticLock",
 ]
 configurations = {
     "AppRuntime": ("AppDelegate.swift", app_methods),

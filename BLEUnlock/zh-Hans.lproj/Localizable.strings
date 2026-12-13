@@ -78,3 +78,27 @@
 "rule_group" = "组";
 "rule_no_devices" = "附近未找到其他设备。";
 "rule_unnamed" = "未命名设备";
+
+"zone_title" = "安全区域";
+"zone_setup" = "设置…";
+"zone_use" = "使用当前位置";
+"zone_center" = "中心";
+"zone_accuracy" = "精度";
+"zone_radius" = "半径";
+"zone_lock" = "在区域内自动锁定";
+"zone_remove" = "移除区域";
+"zone_confirm" = "要移除安全区域吗？";
+"zone_normal" = "正常锁定规则生效。";
+"zone_paused" = "已在此处暂停自动锁定";
+"zone_inside" = "区域内";
+"zone_outside" = "区域外";
+"zone_checking" = "正在定位…";
+"zone_uncertain" = "位置不确定";
+"zone_denied" = "请在“系统设置”→“隐私与安全性”→“定位服务”中允许 BLEUnlock 访问你的位置。";
+"zone_unavailable" = "无法获取当前位置。请重试。";
+"zone_precise" = "请选择不小于定位精度值的半径，或重新定位。";
+"zone_help" = "关闭此开关后，只有在确认 Mac 位于安全区域内时才会暂停自动锁定。手动锁定和解锁规则保持不变。";
+"zone_privacy" = "安全区域存储在这台 Mac 上。BLEUnlock 不会保存你的移动轨迹。";
+"zone_warning" = "如果设备已经离开，恢复正常锁定规则后，这台 Mac 可能会立即锁定。";
+"zone_invalid" = "无法读取已保存的区域。请重新设置。";
+"zone_distance" = "距中心的距离";
