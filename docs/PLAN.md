@@ -8,7 +8,7 @@ aşağıdaki kutucuklar keşif anındaki önerileri gösterir. Tarihli komut/ç�
 sonuç sayılmaz. Uygulamada kod, SDK ve güncel test kanıtı esas alınır.
 
 <a id="menuden-sonra"></a>
-## Menüden sonraki iki PR için plan
+## Menüden sonraki PR’lar için plan
 
 13 Aralık 2026’da çoklu cihaz talebiyle #11 ve #123 için önceki erteleme kararı kaldırıldı.
 Sonraki konum talebi, yalnızca otomatik kilitlemeyi etkileyen yerel bir güvenli bölgeyi kapsar.
@@ -32,7 +32,8 @@ Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
    VEYA için bir yakın cihaz yeterlidir, grubun uzak olması için tümünün uzak olması gerekir.
    Kalan sonuçlar belirsizdir. Belirsizlik açma yetkisi vermez. Sinyal zaman aşımı her
    cihazı bağımsız olarak uzak duruma geçirir. İlk ölçüm iki eşik arasındaysa karar bekler.
-   Eşik veya süre değişirse eski ölçümler temizlenir ve yeni sinyal beklenir.
+   Eşik değişirse yalnız etkilenen cihazların, ortak süre değişirse tüm cihazların
+   eski ölçümleri temizlenir ve yeni sinyal beklenir.
    Yalnız birleşik durumun değişimi işlem başlatır.
    Gecikmeli açma uygulanmadan hemen önce güncel kural ve elle kilitleme durumu yeniden denetlenir.
 4. **Kabul.** İki cihazın dört olasılığı ile iç içe üç cihazın sekiz olasılığı otomatik sınanır.
@@ -66,6 +67,26 @@ Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
    Cihazı geri getirip bölge içi kilitlemeyi açın ve tekrar uzaklaşın. Normal gecikmede
    kilit beklenir. Son olarak Mac bölge dışındayken aynı denemeyi yapın. Her iki konumda
    elle kilit çalışmalı ve konuma girilmesi tek başına kilidi açmamalı.
+
+### Üçüncü PR — Cihaza özel sinyal eşikleri
+
+1. **Ayar.** Kural düzenleyicisinde her cihazın güncel sinyali, kilitleme ve açma
+   eşikleri birlikte gösterilir. −95 ile −30 dBm arasında 1 dBm adımlarla ayar yapılır.
+   Kilitleme değeri açma değerini aşamaz. Yalnız uyandırma seçiliyse ikinci değer
+   uyandırma eşiğidir. Genel olarak kapalı işlemler kapalı kalır.
+2. **Kayıt.** Eski kurallar genel ayarları izler. Bir eşiği değiştirip kaydetmek iki
+   değeri birlikte cihaz kimliğine bağlar. Ad değişikliği özel değerleri korur.
+   Varsayılana dönüş ve cihazın kuraldan çıkarılması kayıtta özel değerleri siler.
+   İptal değişiklikleri atar. Geçersiz kayıtla otomatik açmaya izin verilmez.
+3. **Karar.** İki işlem de açıkken açma eşiğine ulaşan sinyal cihazı yakın yapar.
+   Ortalama kilit eşiğinin altında gecikme boyunca kalırsa cihaz uzak sayılır.
+   Tek işlem açıksa yakınlık için o işlemin eşiği kullanılır. Eşik değişikliğinde
+   diğer cihazların ölçümleri, bağlantıları ve süreleri korunur. VE ve VEYA grupları
+   cihazların ayrı ayrı hesaplanan durumlarını kullanır.
+4. **Kabul.** Aynı sinyali alan cihazlarla farklı yakınlık sonuçları, eşitlik sınırları,
+   eski kayıtlar, zaman aşımı, iptal, varsayılana dönüş ve uyku sonrası yeni ölçüm sınanır.
+   Fiziksel denemede iki cihazı ayrı ayrı uzaklaştırıp kuralı ve kilit çevrimini gözlemle.
+   Üst proje katkısı çoklu cihaz dalından ayrılır. Konum işlevine bağımlılığı yoktur.
 
 ## 1. Özet
 

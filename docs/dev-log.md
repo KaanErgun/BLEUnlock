@@ -521,3 +521,88 @@ pil tüketimi ve eski macOS sürümlerinde çalışma bu ölçümlerin dışınd
    Cihazlar uzaktayken normal kilitleme çalışmalı. Bölgeye giriş tek başına kilidi açmamalı.
    Konum hizmeti kapatılırsa veya son ölçüm 120 saniyeye ulaşırsa normal kurallar geçerlidir.
    Sonuçları paylaşman gerekirse adım ve durum bilgisi yeterli. Koordinat paylaşma.
+
+## 13 Aralık 2026 — Cihaz başına kilitleme ve açma eşikleri
+
+Yerel uygulama `b01557d`, üst proje için `43cfd1c`. Kullanıcı onayıyla yalnız
+`contrib/device-thresholds` dalı gönderildi. [PR #201](https://github.com/ts1/BLEUnlock/pull/201)
+açık olarak doğrulandı. Üst proje tabanı `master` olduğundan #199 ve #200 de farkta
+görünüyor. #200 üzerindeki ek değişiklik tek commit. Üst projenin iş akışları
+değişmedi, fork üzerinde Actions gönderim öncesi ve sonrasında kapalıydı.
+Güvenli bölge dalı ve yerel `master` gönderilmedi.
+
+### Otomatik testler ve görsel denetim
+
+Kanıt dizini `build/evidence/thresholds-20261213/`.
+
+- `./scripts/check.sh` çıkış 0. İmzasız Debug derlemesi, 10 grupta 1.503 kontrol,
+  8 dilde 109 anahtar, 4 AboutBox ve 2 konum izni metni, kaynak korumaları geçti.
+  Ayrıntılar `gate-b01557d.log` içinde. Süre ve radyo testlerinde benzetim kullanıldı.
+- Aynı −65 dBm sinyalinde saat yakın, telefon gecikme sonunda uzak, kulaklık iki
+  eşik arasında belirsiz kaldı. VE/VEYA sonucu, eşik sınırları, değişmeyen cihazın
+  sayacı, eski kayıt, bozuk kayıt, genel kapatma, uyanış ve bekleyen açma işleminin
+  iptali sınandı.
+- Katkı dalının yalıtılmış kopyasında macOS 12 hedefli imzasız Debug derlemesi,
+  4 grupta 682 kontrol ve 8 dilde 86 anahtar ile 4 AboutBox metni geçti.
+  `pr-check.log`, `pr-build.log` ve `pr-verified.log` kaydedildi.
+- Önceki arayüz `../rules-20261213/rule-nested.png` ve `../rules-20261213/panel-nested.png`.
+  Yeni düzenleyici ve panel `calibrated-tr.png` ve `panel-custom-tr.png`.
+  Yalıtılmış uygulamada saat −81/−65, telefon −75/−55 olarak kaydedildi, kulaklık
+  genel ayarı izledi. Uygulama yeniden açılınca değerler korundu. Saatin sıfırlanması
+  iptal edildiğinde değerler değişmedi. Kaydedildiğinde yalnız saat varsayılana döndü.
+  `reopened.log`, `reset-draft.log`, `cancel.log`, `reset-saved.log` ve `reset-de.png`.
+  Kapalı işlem ve yalnız uyandırma için `off-tr.png`, `wake-editor-tr.png`,
+  `wake-panel-tr.png`. Tek cihazda 1 dBm değişim `single-editor-tr.png` ve
+  `single-panel-tr.png` ile kontrol edildi.
+
+### Yerinde güncelleme
+
+İmzalı Release paketi x86_64 ve arm64 için derlendi. Uygulama ve Launcher'ın
+Developer ID imza koşulları ve yetkileri önceki paketle aynı. Sürüm 1.12.2 (796).
+`codesign --verify --deep --strict` başarılı. Uygulamanın çalıştırılabilir dosyasının
+SHA-256 özeti `5d1b912e29ee9a9e15e8eb96b47da2e73071d31b638360f4bc2489c877fcfde1`.
+`release.log`, `sign.log` ve `install.log` kaydedildi.
+
+Önceki paket ve tercihler
+`~/Library/Application Support/BLEUnlock/Backups/thresholds-20261213-135627/`
+altında. Yedekten çıkarılan 36 dosya eski kurulumla, yeni kurulumun 36 dosyası
+imzalı derlemeyle eşleşti. Geri dönüş gerekirse uygulamayı kapatıp
+`BLEUnlock-before.zip` içindeki uygulamayı `/Applications/BLEUnlock.app` yerine koy.
+Önceki sürüm cihaz başına eşikleri kullanmaz. Yedek tercihler özel veri içerir.
+
+Güncellemeden sonra yalnızca `/Applications/BLEUnlock.app` çalışıyordu.
+15 tercih anahtarı varlık ve değer bakımından yedekle aynı kaldı. İki BLE bağlantısı
+kuruldu, 10 saniyede toplam 10 sinyal örneği gözlendi. `live-connect.log`,
+`live-signal.log` ve `installed-controls.log` kaydedildi. İki gerçek cihazda da
+ayrı kilit ve açma denetimleri ile genel −80/−60 dBm çifti görüldü. İptal ile
+çıkıldı. Kişisel bilgiler içerebilen `panel-before.png`, `panel-after.png` ve
+`installed-editor.png` yalnızca özel yedek dizininde tutuldu. Bu denemede gerçek
+eşikler değiştirilmedi, ekran kilitlenmedi ve parola girişi sınanmadı.
+
+<a id="esik-denemesi"></a>
+### Her cihazın eşiklerini ayarlama ve gerçek deneme
+
+1. **Hazırla · 30 sn.** Açık belgelerini kaydet. Gerektiğinde parolanla oturum
+   açabildiğinden emin ol. Mac uyanık kalsın. Güvenli bölge otomatik kilitlemeyi
+   duraklatıyorsa kilit denemesini bölge dışında yapabilirsin. Genel ayarlarda
+   kapalı olan işlemler cihaz eşiği değişince de kapalı kalır.
+2. **Ölç · 1–2 dk.** Menü çubuğundaki kilitten **Status → Edit rule…**
+   (**Durum → Kuralı düzenle…**) yolunu aç. Her cihazın yanındaki dBm değerini
+   masada 10–15 saniye izle. Sonra yalnız o cihazı kilitlenmesini istediğin
+   mesafeye götürüp değerleri tekrar izle. İkinci cihaz için de tekrarla.
+   −55 dBm, −75 dBm’den daha güçlüdür.
+3. **Ayarla · 1 dk.** Örneğin bir cihaz masada −55, uzakta −82 civarında
+   ölçülüyorsa **Lock / Kilitle** için −75 ve **Unlock / Kilidi aç** için −60 ile
+   deneyebilirsin. Her cihaz için kendi ölçümünü kullan. Listeden değer seçebilir,
+   oklarla 1 dBm değiştirebilirsin. Açma değeri kilitleme değerine eşit veya
+   daha yüksek olmalı. Bir değeri değiştirip **Save / Kaydet** dediğinde ikisi
+   birlikte o cihaza özel olur. Genel ayara dönmek için o satırdaki
+   **Use defaults / Varsayılana dön** seçeneğini kullanıp kaydet.
+4. **Dene · 1–2 dk.** İki cihaz da yakındayken birini uzaklaştır. Ortalama sinyal
+   kilitleme eşiğinin altında ayarladığın gecikme boyunca kalmalı. Sinyal tamamen
+   kaybolursa zaman aşımını bekle. İki cihazlı **VE** kuralında birinin uzaklaşması
+   kilit için yeterli. **VEYA** kuralında ikinci cihaz da uzaklaşınca kilitlenmeli.
+   Açmayı denemek için VE’de ikisini, VEYA’da birini geri getir. Açma eşiğine
+   ulaşıldığında ve otomatik açma etkinse Mac açılmalı. Yalnızca uyandırma
+   seçiliyse ekran uyanır, kilit kalır. Çok erken kilitleniyorsa ilgili cihazın
+   kilit değerini biraz düşür. Uzaktan açılıyorsa açma değerini biraz yükselt.
