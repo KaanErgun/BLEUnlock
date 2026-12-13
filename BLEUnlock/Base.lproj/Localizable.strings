@@ -96,6 +96,7 @@
 "zone_uncertain" = "Location uncertain";
 "zone_denied" = "Allow BLEUnlock to access your location in System Settings → Privacy & Security → Location Services.";
 "zone_unavailable" = "Could not get a current location. Try again.";
+"zone_timeout" = "Location timed out. Check Location Services for BLEUnlock in System Settings and try again.";
 "zone_precise" = "Choose a radius at least as large as the accuracy or try another reading.";
 "zone_help" = "When this switch is off, automatic locking pauses only while the Mac is confirmed inside. Manual locking and unlocking rules stay the same.";
 "zone_privacy" = "The zone is stored on this Mac. BLEUnlock never saves a history of your movements.";

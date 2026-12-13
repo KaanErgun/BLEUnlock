@@ -80,6 +80,8 @@ final class SafeZoneMonitor {
     private let prefs: UserDefaults
     private let source: ZoneSource
     private let now: () -> Date
+    private let requestTimeout: TimeInterval
+    private var requestTimer: Timer?
     private var refreshTimer: Timer?
     private var expiryTimer: Timer?
     private var capture: ((CLLocation?, ZoneStatus) -> Void)?
@@ -93,9 +95,11 @@ final class SafeZoneMonitor {
     var editorChanged: (() -> Void)?
 
     init(prefs: UserDefaults = .standard, source: ZoneSource = MacZoneSource(),
+         requestTimeout: TimeInterval = 30,
          now: @escaping () -> Date = Date.init) {
         self.prefs = prefs
         self.source = source
+        self.requestTimeout = requestTimeout
         self.now = now
         do { zone = try SafeZoneStore.load(from: prefs) }
         catch { invalidRecord = true }
@@ -104,7 +108,7 @@ final class SafeZoneMonitor {
             guard let self = self, self.tracking || self.capture != nil else { return }
             if self.source.authorized {
                 self.failure = nil
-                self.source.request(mayPrompt: false)
+                self.request(mayPrompt: false)
             } else {
                 self.earliestSample = self.now()
                 self.receive(nil)
@@ -123,6 +127,7 @@ final class SafeZoneMonitor {
         if invalidRecord { return .invalid }
         guard let zone = zone else { return .unconfigured }
         guard tracking else { return .unavailable }
+        if failure == .timedOut { return .timedOut }
         guard source.authorized else { return .denied }
         guard let sample = location, let distance = distance else { return failure ?? .checking }
         return SafeZonePolicy.status(zone: zone, distance: distance, accuracy: sample.horizontalAccuracy,
@@ -152,7 +157,24 @@ final class SafeZoneMonitor {
     func useCurrentLocation(_ completion: @escaping (CLLocation?, ZoneStatus) -> Void) {
         guard !suspended else { completion(nil, .unavailable); return }
         capture = completion
-        source.request(mayPrompt: true)
+        request(mayPrompt: true)
+    }
+
+    private func request(mayPrompt: Bool) {
+        // The initial authorization callback can remain undetermined indefinitely.
+        // A delegate notification or scheduled refresh must not extend the deadline.
+        if requestTimer == nil || mayPrompt {
+            requestTimer?.invalidate()
+            let timer = Timer(timeInterval: requestTimeout, repeats: false) { [weak self] timer in
+                guard let self = self, self.requestTimer === timer else { return }
+                // Drop the manager and its pending flags so a retry starts cleanly.
+                self.source.stop()
+                self.receive(nil, timedOut: true)
+            }
+            requestTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        source.request(mayPrompt: mayPrompt)
     }
 
     func cancelCapture() {
@@ -174,11 +196,11 @@ final class SafeZoneMonitor {
         if tracking {
             // A one-shot request each minute leaves room for a retry before expiry.
             let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
-                self?.source.request(mayPrompt: false)
+                self?.request(mayPrompt: false)
             }
             refreshTimer = timer
             RunLoop.main.add(timer, forMode: .common)
-            source.request(mayPrompt: false)
+            request(mayPrompt: false)
         } else {
             stop()
         }
@@ -186,6 +208,8 @@ final class SafeZoneMonitor {
     }
 
     private func stop() {
+        requestTimer?.invalidate()
+        requestTimer = nil
         refreshTimer?.invalidate()
         refreshTimer = nil
         expiryTimer?.invalidate()
@@ -195,8 +219,10 @@ final class SafeZoneMonitor {
         failure = nil
     }
 
-    private func receive(_ sample: CLLocation?) {
+    private func receive(_ sample: CLLocation?, timedOut: Bool = false) {
         guard !suspended, tracking || capture != nil else { return }
+        requestTimer?.invalidate()
+        requestTimer = nil
         expiryTimer?.invalidate()
         expiryTimer = nil
         let waiting = capture
@@ -224,10 +250,12 @@ final class SafeZoneMonitor {
             RunLoop.main.add(timer, forMode: .common)
             waiting?(sample, .inside)
         } else {
-            if !source.authorized { earliestSample = instant }
+            // A retry must not reactivate the exception using a pre-timeout fix.
+            if timedOut || !source.authorized { earliestSample = instant }
             location = nil
-            failure = source.authorized ? .unavailable : .denied
-            waiting?(nil, failure ?? .unavailable)
+            let reason: ZoneStatus = timedOut ? .timedOut : (source.authorized ? .unavailable : .denied)
+            failure = reason
+            waiting?(nil, reason)
         }
         publish()
     }
@@ -238,6 +266,7 @@ final class SafeZoneMonitor {
     }
 
     deinit {
+        requestTimer?.invalidate()
         refreshTimer?.invalidate()
         expiryTimer?.invalidate()
         source.stop()

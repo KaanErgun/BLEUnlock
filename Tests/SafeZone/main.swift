@@ -69,7 +69,8 @@ for value in nonfinite + [-0.01] {
     check(SafeZonePolicy.status(zone: zone, distance: 0, accuracy: value, timestamp: 0, now: 0) == .unavailable,
           "Invalid horizontal accuracy")
 }
-let statuses: [ZoneStatus] = [.unconfigured, .checking, .denied, .unavailable, .uncertain, .inside, .outside, .invalid]
+let statuses: [ZoneStatus] = [.unconfigured, .checking, .denied, .unavailable, .timedOut,
+                              .uncertain, .inside, .outside, .invalid]
 for status in statuses {
     check(!SafeZonePolicy.suppressesLock(zone: nil, status: status), "No zone configured")
     check(!SafeZonePolicy.suppressesLock(zone: enabled, status: status), "User permits automatic locking")

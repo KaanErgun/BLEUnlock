@@ -37,6 +37,10 @@ def require_keys(label, actual, expected):
 
 
 def check_location_usage(locales):
+    # Hardened Runtime suppresses the permission prompt without this entitlement.
+    entitlements = plistlib.loads((APP / "BLEUnlock.entitlements").read_bytes())
+    if entitlements.get("com.apple.security.personal-information.location") is not True:
+        fail("BLEUnlock.entitlements: Location access is required for the safe zone prompt")
     fallback = plistlib.loads((APP / "Info.plist").read_bytes())
     for locale in locales:
         path = locale / "InfoPlist.strings"

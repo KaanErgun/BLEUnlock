@@ -96,6 +96,7 @@
 "zone_uncertain" = "Osäker position";
 "zone_denied" = "Ge BLEUnlock tillgång till din plats under Systeminställningar → Integritet och säkerhet → Platstjänster.";
 "zone_unavailable" = "Det gick inte att hitta din aktuella plats. Försök igen.";
+"zone_timeout" = "Det tog för lång tid att hitta din plats. Kontrollera Platstjänster för BLEUnlock i Systeminställningar och försök igen.";
 "zone_precise" = "Välj en radie som är minst lika stor som noggrannheten eller mät igen.";
 "zone_help" = "När detta är avstängt pausas automatisk låsning bara när det är bekräftat att datorn är i zonen. Manuell låsning och reglerna för upplåsning ändras inte.";
 "zone_privacy" = "Zonen sparas på denna Mac. BLEUnlock sparar ingen platshistorik.";

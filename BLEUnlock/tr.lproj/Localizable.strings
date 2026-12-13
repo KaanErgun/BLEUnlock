@@ -96,6 +96,7 @@
 "zone_uncertain" = "Konum belirsiz";
 "zone_denied" = "Sistem Ayarları → Gizlilik ve Güvenlik → Konum Servisleri bölümünde BLEUnlock’a konum izni verin.";
 "zone_unavailable" = "Güncel konum alınamadı. Yeniden deneyin.";
+"zone_timeout" = "Konum isteği zaman aşımına uğradı. Sistem Ayarları’nda BLEUnlock için Konum Servisleri’ni kontrol edip yeniden deneyin.";
 "zone_precise" = "En az doğruluk değeri kadar bir yarıçap seçin veya konumu yeniden ölçün.";
 "zone_help" = "Bu seçenek kapalıyken otomatik kilitleme yalnızca Mac’in bölgede olduğu doğrulandığında duraklar. Elle kilitleme ve kilit açma kuralları değişmez.";
 "zone_privacy" = "Bölge bu Mac’te saklanır. BLEUnlock konum geçmişinizi kaydetmez.";

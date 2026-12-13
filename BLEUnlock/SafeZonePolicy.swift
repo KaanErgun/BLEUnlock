@@ -21,7 +21,7 @@ struct SafeZone: Codable, Equatable {
 }
 
 enum ZoneStatus: Equatable {
-    case unconfigured, checking, denied, unavailable, uncertain, inside, outside, invalid
+    case unconfigured, checking, denied, timedOut, unavailable, uncertain, inside, outside, invalid
 }
 
 enum SafeZonePolicy {

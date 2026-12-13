@@ -36,6 +36,7 @@ let zone = SafeZone(latitude: 0, longitude: 0, accuracy: 10)
 let lockInside = SafeZone(latitude: 0, longitude: 0, accuracy: 10, lockInside: true)
 
 func withMonitor(_ initial: SafeZone? = nil, corrupt: Bool = false,
+                 requestTimeout: TimeInterval = 30,
                  test: (SafeZoneMonitor, TestZoneSource, UserDefaults) throws -> Void) throws {
     let suite = "BLEUnlock.SafeZoneMonitor.Tests." + UUID().uuidString
     guard let prefs = UserDefaults(suiteName: suite) else { fatalError("Cannot create test suite") }
@@ -43,7 +44,8 @@ func withMonitor(_ initial: SafeZone? = nil, corrupt: Bool = false,
     if let initial = initial { try SafeZoneStore.save(initial, to: prefs) }
     if corrupt { prefs.set(Data("invalid".utf8), forKey: "safeZone.v1") }
     let source = TestZoneSource()
-    let monitor = SafeZoneMonitor(prefs: prefs, source: source, now: { source.now })
+    let monitor = SafeZoneMonitor(prefs: prefs, source: source, requestTimeout: requestTimeout,
+                                  now: { source.now })
     check(source.requests.isEmpty, "Construction must not request a location")
     monitor.resume()
     try test(monitor, source, prefs)
@@ -235,6 +237,125 @@ try withMonitor(zone) { monitor, source, _ in
     }
     check(monitor.location == nil && monitor.status == .unavailable && !monitor.suppressesLock, "Expiry clears the fix")
     check(changes > count && editorChanges > editorCount, "Expiry reaches lock and editor observers")
+}
+
+// Let real request timers run while keeping the age of every synthetic fix constant.
+let shortTimeout: TimeInterval = 0.02
+func passRequestDeadline() {
+    RunLoop.main.run(until: Date().addingTimeInterval(4 * shortTimeout))
+}
+
+for authorized in [false, true] {
+    try withMonitor(requestTimeout: shortTimeout) { monitor, source, prefs in
+        source.authorized = authorized
+        var results: [ZoneStatus] = []
+        var candidate: CLLocation?
+        func capture() {
+            monitor.useCurrentLocation { sample, status in
+                candidate = sample
+                results.append(status)
+            }
+        }
+        let previousStops = source.stops
+        capture()
+        check(source.requests == [true] && results.isEmpty, "Explicit request waits for a permission or location reply")
+        passRequestDeadline()
+        check(results == [.timedOut] && candidate == nil, "An unanswered request must finish without a candidate")
+        check(source.stops > previousStops, "Timeout stops the pending source")
+        let timeoutStops = source.stops
+        source.authorize(true)
+        source.received?(source.fix())
+        check(results == [.timedOut] && candidate == nil && monitor.location == nil, "Ignore late permission and fix")
+        check(source.requests == [true], "A timed-out permission request cannot restart itself")
+        check(try SafeZoneStore.load(from: prefs) == nil, "Timeout must not create a saved center")
+
+        capture()
+        check(source.requests == [true, true], "The next user request can start")
+        source.received?(source.fix())
+        check(results == [.timedOut, .inside] && candidate != nil, "A fresh request succeeds after timeout")
+        passRequestDeadline()
+        check(results.count == 2 && source.stops == timeoutStops && monitor.location != nil,
+              "Successful completion invalidates its timer")
+    }
+}
+
+try withMonitor(requestTimeout: shortTimeout) { monitor, source, _ in
+    var results: [ZoneStatus] = []
+    source.authorized = false
+    monitor.useCurrentLocation { _, status in results.append(status) }
+    source.authorize(false)
+    passRequestDeadline()
+    check(results == [.denied] && source.requests == [true], "Explicit denial cannot turn into a timeout")
+
+    monitor.useCurrentLocation { _, status in results.append(status) }
+    monitor.cancelCapture()
+    let stops = source.stops
+    source.authorize(true)
+    source.received?(source.fix())
+    passRequestDeadline()
+    check(results == [.denied] && source.stops == stops, "Cancelled capture has no late completion or pending timer")
+    check(monitor.location == nil && !monitor.suppressesLock, "Cancelled draft receives no location")
+
+    source.authorized = false
+    monitor.useCurrentLocation { _, status in results.append(status) }
+    source.authorize(true)
+    check(source.requests.suffix(2) == [true, false], "Granting access resumes the request without a second prompt")
+    source.received?(source.fix())
+    passRequestDeadline()
+    check(results == [.denied, .inside], "Permission and fix complete a single user request")
+}
+
+try withMonitor(zone, requestTimeout: shortTimeout) { monitor, source, _ in
+    var updates = 0
+    monitor.changed = { updates += 1 }
+    check(source.requests == [false], "Refresh of a saved zone must be silent")
+    passRequestDeadline()
+    check(source.stops > 0 && monitor.status == .timedOut, "Silent request has its own deadline")
+    // MacZoneSource drops its manager on stop, so it cannot report authorization at this point.
+    source.authorized = false
+    check(monitor.status == .timedOut, "The stopped source must not turn a timeout into a denial")
+    source.authorized = true
+    check(updates > 0 && !monitor.suppressesLock, "A silent timeout publishes the lock decision")
+    check(source.requests == [false], "Do not prompt or loop after a silent timeout")
+
+    var results: [ZoneStatus] = []
+    monitor.useCurrentLocation { _, status in results.append(status) }
+    check(source.requests.last == true, "Explicit retry is allowed while tracking")
+    let earlierFix = source.fix()
+    source.received?(earlierFix)
+    check(results == [.inside] && monitor.suppressesLock, "Tracking recovers after a successful retry")
+    monitor.useCurrentLocation { _, status in results.append(status) }
+    source.now.addTimeInterval(15)
+    passRequestDeadline()
+    check(results == [.inside, .timedOut], "Tracking does not leave the editor waiting indefinitely")
+    check(monitor.location == nil && !monitor.suppressesLock, "Timeout revokes even a recently confirmed exception")
+    check(monitor.zone == zone, "A timed-out edit does not remove the saved zone")
+
+    // A new manager can return the previous center from cache, even within the two-minute age limit.
+    monitor.useCurrentLocation { _, status in results.append(status) }
+    source.received?(earlierFix)
+    check(results.last == .unavailable && monitor.location == nil && !monitor.suppressesLock,
+          "A pre-timeout location cannot reinstate the lock exception on retry")
+    source.now.addTimeInterval(1)
+    monitor.useCurrentLocation { _, status in results.append(status) }
+    source.received?(source.fix())
+    check(results.last == .inside && monitor.suppressesLock, "Only fresh evidence restores the exception")
+}
+
+try withMonitor(zone, requestTimeout: shortTimeout) { monitor, source, _ in
+    var results: [ZoneStatus] = []
+    monitor.useCurrentLocation { _, status in results.append(status) }
+    monitor.suspend()
+    let stops = source.stops
+    source.received?(source.fix())
+    passRequestDeadline()
+    check(results == [.unavailable] && source.stops == stops, "Sleep cancels the request and its timer exactly once")
+    check(monitor.location == nil && !monitor.suppressesLock, "Ignore late callbacks during sleep")
+    monitor.resume()
+    check(source.requests.last == false, "Resume requests a silent fix")
+    source.received?(source.fix())
+    passRequestDeadline()
+    check(monitor.suppressesLock && monitor.status == .inside, "Successful silent refresh cancels the deadline")
 }
 
 print("SafeZoneMonitor: \(checks) checks passed (synthetic location source)")

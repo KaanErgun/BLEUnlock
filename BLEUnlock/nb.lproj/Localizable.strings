@@ -96,6 +96,7 @@
 "zone_uncertain" = "Usikker posisjon";
 "zone_denied" = "Gi BLEUnlock tilgang til posisjonen din i Systeminnstillinger → Personvern og sikkerhet → Stedstjenester.";
 "zone_unavailable" = "Fant ikke posisjonen din. Prøv igjen.";
+"zone_timeout" = "Det tok for lang tid å finne posisjonen din. Sjekk Stedstjenester for BLEUnlock i Systeminnstillinger og prøv igjen.";
 "zone_precise" = "Velg en radius som er minst like stor som nøyaktigheten, eller mål på nytt.";
 "zone_help" = "Når dette valget er av, settes automatisk låsing på pause bare når det er bekreftet at Macen er i sonen. Manuell låsing og reglene for opplåsing er uendret.";
 "zone_privacy" = "Sonen lagres på denne Macen. BLEUnlock lagrer ingen posisjonshistorikk.";

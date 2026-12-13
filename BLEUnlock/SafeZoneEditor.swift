@@ -34,7 +34,7 @@ extension SafeZoneMonitor {
         case .inside: return t("zone_paused")
         case .outside: return t("zone_outside")
         case .checking: return t("zone_checking")
-        case .denied, .invalid, .unavailable, .uncertain: return t("zone_uncertain")
+        case .denied, .timedOut, .invalid, .unavailable, .uncertain: return t("zone_uncertain")
         }
     }
 }
@@ -68,6 +68,7 @@ private final class ZoneEditorModel: NSObject, ObservableObject, NSWindowDelegat
         if let draft = draft, !draft.isValid { return t("zone_precise") }
         if center == nil && monitor.invalidRecord { return t("zone_invalid") }
         if monitor.zone != nil && !lockInside && !locating {
+            if monitor.status == .timedOut { return t("zone_timeout") }
             if monitor.status == .denied { return t("zone_denied") }
             if monitor.status == .unavailable && monitor.zone?.lockInside == false { return t("zone_unavailable") }
         }
@@ -81,7 +82,13 @@ private final class ZoneEditorModel: NSObject, ObservableObject, NSWindowDelegat
             guard let self = self else { return }
             self.locating = false
             guard let sample = sample else {
-                self.errorMessage = status == .denied ? t("zone_denied") : t("zone_unavailable")
+                // A failed retry must not let Save commit a previous center by mistake.
+                self.center = nil
+                switch status {
+                case .denied: self.errorMessage = t("zone_denied")
+                case .timedOut: self.errorMessage = t("zone_timeout")
+                default: self.errorMessage = t("zone_unavailable")
+                }
                 return
             }
             self.center = SafeZone(latitude: sample.coordinate.latitude, longitude: sample.coordinate.longitude,
