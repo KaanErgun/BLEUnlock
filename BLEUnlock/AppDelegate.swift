@@ -760,7 +760,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         updateZoneIdleTimer()
         zoneWakeRequested = false
         cancelWakeAttempts()
-        if safeZone.keepsUnlocked { attemptZoneUnlock(refresh: true) }
+        // On return, even an expired fix can be refreshed. The monitor checks saved consent.
+        if isScreenLocked() { attemptZoneUnlock(refresh: true) }
         if pendingUnlock == nil { tryUnlockScreen() }
     }
 
@@ -871,7 +872,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         let deferred = shouldPreserveScreensaver()
         inScreensaver = false
         guard deferred, !zoneSleepRequested, !displaySleep, !systemSleep, !sessionInactive else { return }
-        if safeZone.keepsUnlocked { attemptZoneUnlock(refresh: true) }
+        // On return, even an expired fix can be refreshed. The monitor checks saved consent.
+        if isScreenLocked() { attemptZoneUnlock(refresh: true) }
         if pendingUnlock == nil { tryUnlockScreen() }
     }
 

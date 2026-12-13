@@ -1386,6 +1386,26 @@ for creation in [1, 2, 5, 6] {
     check(postedEvents.count == (creation < 3 ? 0 : 4), "failed event pair is never partially posted")
 }
 
+do {
+    let app = zoneAccessApp()
+    app.onDisplaySleep()
+    // An approved zone can lose all live evidence while the display is asleep.
+    app.safeZone.keepsUnlocked = false
+    app.safeZone.canUnlockHere = false
+    app.safeZone.suppressesLock = false
+    app.onDisplayWake()
+    check(app.safeZone.refreshes == 1 && app.pendingUnlock == nil,
+          "returning to an expired zone requests evidence immediately without granting access")
+    app.safeZoneChanged()
+    check(app.safeZone.refreshes == 1, "an unavailable result cannot loop")
+    app.safeZone.suppressesLock = true
+    app.safeZone.keepsUnlocked = true
+    app.safeZone.canUnlockHere = true
+    app.safeZoneChanged()
+    check(app.pendingUsesZone && app.pendingUnlock != nil, "only the fresh result enables access")
+    app.cancelPendingUnlock()
+}
+
 // Relaunch while the screen is already asleep, with no screensDidSleep notification.
 do {
     let app = zoneAccessApp()
