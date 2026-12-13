@@ -8,15 +8,16 @@ aşağıdaki kutucuklar keşif anındaki önerileri gösterir. Tarihli komut/ç�
 sonuç sayılmaz. Uygulamada kod, SDK ve güncel test kanıtı esas alınır.
 
 <a id="menuden-sonra"></a>
-## Menüden sonraki iki PR için taslak
+## Menüden sonraki iki PR için plan
 
-Bu öneriler eski keşifteki #11 ve #123 kapsam kararını yeniden değerlendirmek içindir.
+13 Aralık 2026’da çoklu cihaz talebiyle #11 ve #123 için önceki erteleme kararı kaldırıldı.
+Güvenli bölge ayrı bir öneri olarak tutulur.
 Uygulama sırası ve kapsam kararları [To-Do.md](../To-Do.md) içinde izlenir.
 Her PR, güncel üst proje tabanına uygulanabilir bir değişiklik olarak hazırlanır.
 Bir önceki PR henüz birleşmediyse ilgili değişiklikler ayrı dalda tutulur ve bağımlılık açıklanır.
 Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
 
-### Birinci öneri — Birden çok cihazla yakınlık kuralı
+### Birinci PR — Birden çok cihazla yakınlık kuralı
 
 1. **Düzenleme.** Durum sekmesinden erişilen kural düzenleyicisinde cihaz veya grup eklenir.
    Her grupta “Tümü (VE)” ya da “En az biri (VEYA)” seçilir. Özet, örneğin
@@ -30,7 +31,9 @@ Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
 3. **Karar.** VE için bir uzak cihaz grubu uzak yapar, tümü yakınsa grup yakındır.
    VEYA için bir yakın cihaz yeterlidir, grubun uzak olması için tümünün uzak olması gerekir.
    Kalan sonuçlar belirsizdir. Belirsizlik açma yetkisi vermez. Sinyal zaman aşımı her
-   cihazı bağımsız olarak uzak duruma geçirir. Yalnız birleşik durumun değişimi işlem başlatır.
+   cihazı bağımsız olarak uzak duruma geçirir. İlk ölçüm iki eşik arasındaysa karar bekler.
+   Eşik veya süre değişirse eski ölçümler temizlenir ve yeni sinyal beklenir.
+   Yalnız birleşik durumun değişimi işlem başlatır.
    Gecikmeli açma uygulanmadan hemen önce güncel kural ve elle kilitleme durumu yeniden denetlenir.
 4. **Kabul.** İki cihazın dört olasılığı ile iç içe üç cihazın sekiz olasılığı otomatik sınanır.
    Ayrıca eksik ölçüm, zaman aşımı, kuralın iptali, cihaz değişimi ve uyku test edilir.
@@ -409,7 +412,7 @@ Push edilmedi (D11). Tekrar planlanmaz.
 | 130 | Lock Screen Now kısayolu | feature | düzelt | F5 | bleunlock://lock + Shortcuts |
 | 129 | Zamana göre aç/kapat | feature | değerlendir | F5 | pause mekanizması + Shortcuts; yerleşik takvim UI yok |
 | 125 | Watch ile güvenlik açığı mı? | security | düzelt (belge + varsayılan) | F1 + F7 | güvenlik modeli; lock-only (D3); Watch bilek bayrağı yeni karar |
-| 123 | Çoklu cihaz AND | feature | yapılmayacak (şimdilik) | — | BLE refactor; F4 sonrası yeni karar |
+| 123 | Çoklu cihaz AND | feature | [Yeni kapsam](#menuden-sonra) | — | Grup üyelerinin tümü yakın olmalı |
 | 121 | Ekran uyanmıyor | bug | düzelt | F1 + F3 | wakeTimer; README Wake on Proximity şartı |
 | 117 | Audio loop | bug | kapat | — | tek rapor, kanıt yok; pasif mod önerisi |
 | 113 | Watch bilekte/açıkken aç | feature | değerlendir (sonra) | — | format ölçülmedi (yerel 0x00/0x09); prototip ayrı karar; lock-only ara çözüm |
@@ -446,7 +449,7 @@ Push edilmedi (D11). Tekrar planlanmaz.
 | 38 | Cihaz görmüyor | bug | düzelt | F4 | state/recovery/watchdog |
 | 37 | Menü RSSI belgesi | docs | düzelt | F7 | README Options satırı |
 | 36 | Log oluştur | feature | düzelt | F1 | os.Logger + `log show` tarifi |
-| 11 | Çoklu cihaz OR | feature | yapılmayacak (şimdilik) | — | 15 reaksiyon; F4 oturmadan refactor değil; yeni karar |
+| 11 | Çoklu cihaz OR | feature | [Yeni kapsam](#menuden-sonra) | — | Grupta en az bir yakın üye yeterli |
 
 ### 6b. Açık PR'lar (20)
 
@@ -515,6 +518,9 @@ Push edilmedi (D11). Tekrar planlanmaz.
 
 ## 8. Bilinçli kapsam dışı
 
+İlk keşifte tek cihaz takibinin yeniden düzenlenmesi gerekeceği için ertelenen
+[çoklu cihaz kuralları](#menuden-sonra) 13 Aralık kararıyla bu listeden çıkarıldı.
+
 | Ne | Neden (yeniden açmak yeni karar gerektirir) |
 |---|---|
 | Hosted CI (GitHub Actions/GitLab CI), PR #179/#183/#184/#192 workflow dosyaları, `brew tap-new` workflow'ları | Global kural §1; doğrulama check.sh + cihaz checklist |
@@ -523,7 +529,6 @@ Push edilmedi (D11). Tekrar planlanmaz.
 | HTTP uzaktan kontrol (JonathanSContreras), `bleunlock://unlock` | Ağdan erişilebilir parola yazma primitifi; yalnızca lock/pause dışa açılır |
 | PR #154 Sleep RSSI | Kilidi atlar, varsayılan açık, displaySleep'i elle set eder; 0 reaksiyon |
 | PR #167 / MDMMagic ad tabanlı dedupe | Aynı adlı farklı cihazları birleştirir; doğru çözüm TTL + RSSI sıralama (F5) |
-| Çoklu cihaz AND/OR (#11, #123) | BLE.swift tek-cihaz durum makinesinin yapısal refactoru; F4 ProximityEngine oturmadan kararsızlık çarpılır; AND güvenlik değil kolaylıktır (Apple Auto Unlock ranging kullanır). F4 sonrası ayrı karar |
 | Apple Watch "bilekte ve açık" kapısı (#113/#125) | Format ölçülmedi (yerel: action nibble 0x00/0x09; 0x98/0x18 topluluk belgesi); önce 20 satırlık ölçüm prototipi, sonra ayrı karar; lock-only ara çözüm |
 | IRK/MAC kimlik (#95, #161), Android/Wear OS desteği (#77, #49, #102, #112, #88), companion app, nonce challenge-response | CoreBluetooth reklam adresi ve IRK vermez (ölçüldü); özel HCI veya companion app gerekir. README: aynı Apple ID + Handoff veya bir kez eşleştirme |
 | Admin parola prompt'larını doldurma (#91) | Odaklı her alana parola yazma = tehdit modeli regresyonu; Watch app-unlock ve pam_tid var |

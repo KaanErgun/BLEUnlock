@@ -410,3 +410,63 @@ cihazı uzaklaştırın. Sinyal eşik altında kaldığında ayarlanan gecikme, 
 sinyal kaybı süresi sonunda kilit beklenir. Cihazı geri getirin. Kilit açma etkin ve yalnız
 uyandırma kapalıysa yeterli sinyalde açılma beklenir. Sorun olursa elle oturum açıp yalnız
 saati ve hangi adımın başarısız olduğunu kaydedin. Parola veya cihaz kimliği paylaşmayın.
+
+## 13 Aralık 2026 — Çoklu cihaz kuralları ve yerinde değişim
+
+Yerel kod `2e61978`, yerel taban `6ee7206`. Katkı dalı `contrib/device-rules` üzerindeki
+`23cb9e2`, orijinal `2eeb35d` üzerine hazırlanmış menü değişikliği `8d551bf` ile birlikte
+çalışır. Ölçümler macOS 27.2 ve Xcode 27.2 ile yapıldı. Aşağıdaki yerel kanıtlar
+`build/evidence/rules-20261213/` altındadır.
+
+| Kontrol | Ölçüm | Kanıt |
+|---|---|---|
+| Yerel doğrulama | `./scripts/check.sh` çıkış 0. İmzasız Debug derlendi. AppRuntime 220, BLESampling 114, DeviceRule 157, DeviceRuleStore 52, Menu 38, RSSI 28, Unlock 200 olmak üzere 809 kontrol geçti. Sekiz dilde 78 anahtar ve 4 AboutBox anahtarı eşleşti. | `gate-final.log` |
+| Katkı dalı | Ayrı kopyada imzasız Debug derlemesi çıkış 0. Xcode komutunda hedef 12.0, orijinal projede 10.13. Menu, DeviceRule, DeviceRuleStore ve BLESampling toplam 361 kontrol geçti. Sekiz dilde parite sağlandı. Eski macOS sürümlerinde çalıştırılmadı. | `pr-check.log`, `pr-build.log` |
+| Arayüz, önce ve sonra | Önceki menü tek cihaz gösteriyordu. Gerçek düzenleyici ve panel kaynakları, sanal BLE cihazlarıyla ayrı bir uygulamada çalıştırıldı. Saat yakın, telefon uzakken VEYA sağlandı ve VE sağlanmadı. İç grupta yakındaki kulaklıkla sonuç yeniden sağlandı. | `../menu-20261213/panel-tr.png`, `panel-or.png`, `panel-and.png`, `panel-nested.png` |
+| Düzenleyici | Eski cihazla başlama, alt grup, zaten eklenen cihazlar, kaydetme, yeniden açma, grubu değiştirme, silme ve iptal sınandı. Eksik grupta Kaydet kapalı. Bozuk kayıt uyarısı görüldü. | `rule-single.png`, `rule-empty.png`, `rules-picker.png`, `rule-or.png`, `rule-nested.png`, `rule-reopened-light.png`, `rule-corrupt.png` |
+| Geçişler | Sanal saat ve radyo ile eksik sinyal, cihaz başına zaman aşımı, bağlantı kaybı, uyku ve dönüş sınandı. Eşik veya süre değiştiğinde eski yakın kararı iptal edildi. Gecikmeli açma, Keychain dönüşü, parola parçaları ve Return için uygunluk denetimi etkisiz sistem çağrılarıyla sınandı. | `gate-final.log`, `Tests/BLESampling/main.swift`, `Tests/AppRuntime/main.swift` |
+| Yerinde kurulum | `build/rules-install/Build/Products/Release/BLEUnlock.app` arm64 ve x86_64 derlendi. Launcher ve ana paket mevcut Developer ID, hardened runtime ve `--timestamp=none` ile imzalandı. Önceki imza şartı ve yetkiler aynı. Geri açılan yedekte 28 dosya eski kurulumla eşleşti. Atomik değişimin ardından yeni kurulumda da 28 dosya derlemeyle eşleşti. `codesign --verify --deep --strict` çıkış 0. | `release.log`, `signature.log`, `install.log`, `installed-signature.log` |
+| Canlı doğrulama | PID 30668 kapandı. Yalnızca `/Applications/BLEUnlock.app` üzerinden PID 37434 çalıştı. Kayıtlı cihaz bağlandı, etkin izlemeye geçti ve 8 saniyede 4 ölçüm alındı. Durum panelinden Edit rule açıldı. Alt grupta cihaz seçici 5 saniyede sinyal veya eklenmiş olma bilgisi bulunan 9 satır gösterdi. İptal sonrasında eski cihaz ve çoklu kural anahtarı dahil 14 tercih karşılaştırması eşleşti. Altı saniyede üç yeni ölçüm geldi. | `live-connect.log`, `live-signal.log`, `after-cancel.log`, `live-editor.log`, özel dizinde `installed-status.png`, `installed-rule-editor.png`, `installed-group.png` |
+| Üst proje | Kullanıcı onayıyla yalnızca katkı dalı gönderildi. İlk denemede geçici çalışma ağacındaki orijinal workflow için yerel kanca işlemi durdurdu. Fork istisnası doğrulandı. Ana çalışma ağacından tek dal gönderildi, workflow farkı yoktu. Fork Actions önce ve sonra kapalıydı. [PR #200](https://github.com/ts1/BLEUnlock/pull/200) hedefi `ts1:master`. İki commit ve 23 dosya, ilk commit menü PR’ı [#199](https://github.com/ts1/BLEUnlock/pull/199). Uzak master `ae7a65a` olarak kaldı. | `pr-url.txt`, `pr.md` |
+
+Özel yedek dizini `~/Library/Application Support/BLEUnlock/Backups/rules-20261213-131733/`.
+Önceki uygulama `BLEUnlock-before.zip`, tercihler `preferences.plist`, dosya özetleri
+`before.json` ve `after.json` içinde. Yeni çalıştırılabilir dosyanın SHA-256 özeti
+`c1d33f6b0b57c1e029404995ee070b75029e74147708c2fa9d9e1e21ba207262`.
+Geri dönüşte uygulamayı kapatıp arşivden çıkan paketin imzasını doğrulayın ve
+`/Applications/BLEUnlock.app` yerine koyun. Önceki sürüm grup okuyamadığı için
+grup kaydedilmişse önce tek cihaza dönün veya geri dönüşte o cihazı yeniden seçin.
+Sürüm numarası 1.12.2 (796) kaldı. Notarization ve dağıtım yapılmadı.
+
+<a id="gercek-cihaz-denemesi"></a>
+### Gerçek cihaz denemesi
+
+Bu turda fiziksel olarak yalnızca kayıtlı cihaz izlendi. Başka birinin cihazını yanlışlıkla
+eklememek ve oturumu kesmemek için gerçek grup kaydedilmedi ve ekran kilitlenmedi.
+Gerçek parola teslimi, izinler ve sistem uykusundan sonra üç cihazın birlikte geri gelmesi
+sanal deneyin kapsamı dışındadır. Kilit kontrolü ile tuş teslimi hâlâ atomik değildir.
+
+1. **Hazırlık · 1 dk.** Açık belgeleri kaydedin. Mac’in parolasını elle girebildiğinizden
+   emin olun. Cihazları Mac’in yanına getirin. Kulaklık kutudayken yayın yapmıyorsa
+   çıkarın. Mac uyanık kalsın. İlk denemede “Şimdi kilitle”ye basmayın.
+2. **Kurulum · 2 dk.** Menü çubuğundaki kilit simgesine tıklayıp **Durum → Kuralı düzenle…**
+   (**Status → Edit rule…**) seçin. Üstte **Tümü (VE)** seçili olsun. Saat üst grupta
+   kalsın. Kayıtlı cihaz farklıysa önce eksi düğmesiyle taslaktan çıkarın ve
+   **Cihaz ekle** ile saati seçin. **Grup ekle** ile açılan kutuda
+   **En az biri (VEYA)** seçin. Aynı kutunun içindeki **Cihaz ekle** ile telefonu,
+   sonra kulaklığı ekleyin. İsimleri düzenleyin. Özette **Saat VE (Telefon VEYA Kulaklık)**
+   görünüyorsa kaydedin. Emin değilseniz **İptal** mevcut seçimi korur.
+3. **İlk kontrol · 1 dk.** Hepsi yakındayken kural sağlanmalı. Saati ve kulaklığı
+   Mac’in yanında bırakıp telefonu uzaklaştırın. Telefon “Uzakta” veya “Algılanmadı”
+   olduğunda da kural sağlanmalı. Bu aşamada Mac kilitlenmemeli.
+4. **Kilit ve dönüş · 1–3 dk.** Saat yakında kalsın. Kulaklığı da uzaklaştırın.
+   Bu Mac’te sinyal ortalaması −80 dBm altına indikten sonra 2 saniye, sinyal
+   tamamen kaybolursa son ölçümden itibaren 30 saniye sonunda kilit beklenir.
+   Telefon uzaktayken yalnız kulaklığı geri getirin. Saat ve kulaklık yakınken
+   kural yeniden sağlanmalı. Açma eşiği −60 dBm. Ekran uyuyorsa ve kendiliğinden
+   uyanmadıysa bir tuşla uyandırın. Gerekirse kilidi elle açın.
+5. **Zorunlu cihaz · 1–2 dk.** Telefon ve kulaklık yakındayken saati uzaklaştırın.
+   Kural bozulmalı ve Mac kilitlenmeli. Saati geri getirin. Tek cihaza dönmek için
+   editörde diğer satırları ve boş grupları kaldırıp kaydedin. Beklenmeyen sonuçta
+   yalnızca saati, adım numarasını ve yakın/uzak durumlarını kaydedin.
+   Parola, cihaz adı veya kimliği paylaşmayın.

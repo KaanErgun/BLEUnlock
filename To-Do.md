@@ -1,6 +1,6 @@
 # BLEUnlock — Yapılanlar ve yapılacaklar
 
-13 Aralık 2026 günü `32a4c0f` üzerinde doğrulandı. Tek güncel iş listesi bu dosyadır.
+13 Aralık 2026 günü `2e61978` üzerinde doğrulandı. Tek güncel iş listesi bu dosyadır.
 [Keşif planı](docs/PLAN.md) önerileri ve varsayımları içerir; kutucukları güncel durum
 göstergesi değildir. Tarihli test ve cihaz kanıtları [dev-log](docs/dev-log.md) içindedir.
 
@@ -11,9 +11,10 @@ değerlendirilecektir.
 ## Bu Mac'te kullanılan sürüm
 
 13 Aralık 2026 günü `/Applications/BLEUnlock.app` yerinde güncellendi. Çalışan
-**1.12.2 (796)** paketinin kodu `32a4c0f`, imzası Kaan ERGUN Developer ID
+**1.12.2 (796)** paketinin kodu `2e61978`, imzası Kaan ERGUN Developer ID
 (`NG4TFJYB52`). Menü çubuğunda sol tık paneli, sağ tık klasik menüyü açar.
-Sürüm numarası değişmedi. İmza, paket özeti ve geri dönüş bilgileri [dev-log](docs/dev-log.md)
+Durum sekmesindeki **Kuralı düzenle…** ile birden fazla cihaz eklenebilir. Eski tek
+cihaz seçimi korunuyor. Sürüm numarası değişmedi. İmza, paket özeti ve geri dönüş bilgileri [dev-log](docs/dev-log.md)
 içinde. Yerel `master` gönderilmedi.
 
 ## Tamamlanan ve kısmen tamamlanan işler
@@ -28,6 +29,8 @@ içinde. Yerel `master` gönderilmedi.
 | Son otomatik açma düzeltmesi | Tamamlandı | Eski imzaya bağlı macOS izin kaydı yenilendi. 19 Ekim'de üç otomatik açma ve iki tam kilitleme/uyandırma/açma çevrimi kaydedildi; kullanıcı çalıştığını doğruladı. | Farklı cihaz ve kilit ekranı durumları henüz kapsamlı test edilmedi. |
 | Menü paneli | Tamamlandı | Cihaz ve sinyal durumu, kilit eşikleri, davranış ve ayarlar ayrıldı. Kayıtlı tercihler korundu. | Otomatik kilit ve açma çevrimi bu arayüz turunda denenmedi. |
 | Menü için üst projeye katkı | Kısmen | [PR #199](https://github.com/ts1/BLEUnlock/pull/199) özgün `2eeb35d` tabanında yalnızca `8d551bf` değişikliğini içeriyor. | Birleştirme üst proje sahibinin kararını bekliyor. |
+| Çoklu cihaz | Tamamlandı | VE ve VEYA grupları iç içe kurulabiliyor. Her cihazın ölçümü ve süresi bağımsız. Tek cihaz, bozuk kayıt, iptal, eşik değişimi ve uyku yolları sınandı. | Fiziksel çoklu cihaz çevrimi aşağıdaki listede. |
+| Çoklu cihaz için üst projeye katkı | Kısmen | [PR #200](https://github.com/ts1/BLEUnlock/pull/200) menü PR’ı #199 üzerindeki [tek ek değişikliği](https://github.com/KaanErgun/BLEUnlock/commit/23cb9e2df0c8205a03703475395c0cd0750da1a3) içeriyor. | İki PR da üst projenin incelemesini bekliyor. |
 | RSSI ve izin düzeltmeleri | Kısmen | RSSI/polling ve izin istemi için yerel `contrib/rssi-wake-safety` dalı mevcut. | Eski `/private/tmp/BLEUnlock-upstream-pr` klasörü artık yok; worktree kaydı prunable. Dal korunuyor; çalışma kopyası yeniden oluşturulmalı, kapsam farkı ve test/review tamamlanmalı. Push ve PR henüz yapılmadı. |
 
 ## Kalan işler
@@ -44,15 +47,15 @@ içinde. Yerel `master` gönderilmedi.
 | 7 | Faz 6: kimlik ve modernizasyon | Karar gerekli | Bundle kimliği ve desteklenen macOS sürümleri; login item, bildirim ve medya API'leri; güncelleme kontrolü. | Kimlik ve sürüm kararları; özellikle ilk `vX.Y.Z` etiketinden önce güncelleme kontrolünün `v` önekini desteklemesi. |
 | 8 | Faz 7: dağıtım ve RC | Karar gerekli | Sürüm numarası, imzalama/notarization, paket, göç yönergeleri ve gerekirse Homebrew dağıtımını hazırla. | Dağıtım kararları ve imzalı/notarize paketin gerçek kurulum doğrulaması; yayınlama ve ilgili dış işlemler için açık onay. Yerel 1.12.2 (796) bir RC yayını değildir. |
 
-## Menüden sonra önerilen işler
+## Menüden sonraki işler
 
-13 Aralık kararı yalnızca menü uygulamasını kapsıyor. [İki ayrı PR önerisi ve kabul senaryoları](docs/PLAN.md#menuden-sonra)
-çalışma sırasını açıklar. Cihaz ve konum izlemesi için yeni bir davranış etkinleştirilmedi.
+[Uygulama planı ve kabul senaryoları](docs/PLAN.md#menuden-sonra) ilk keşiften sonra
+alınan kararları açıklar. 13 Aralık’ta menünün ardından çoklu cihaz kapsamı da onaylandı.
 
 | İş | Durum | Gereken karar |
 |---|---|---|
-| Çoklu BLE cihazı ve iç içe VE/VEYA grupları | Karar gerekli | Eski tek cihaz tercihinin korunması ve birleşik yakınlık kuralı için sonraki aşama onayı. |
-| Güvenli bölge | Bekliyor | Çoklu cihazdan sonra konum izni, yarıçap ve doğrulama koşullarıyla ayrı aşama onayı. |
+| Gerçek cihazlarla yakınlık denemesi | Bekliyor | Kendi cihazlarını seç ve oturumun kilitlenebileceği bir zamanı belirle. [Uygulama adımları](docs/dev-log.md#gercek-cihaz-denemesi) |
+| Güvenli bölge | Bekliyor | Konum izni, yarıçap ve doğrulama koşulları için ayrı aşama onayı gerekir. Bu sürüm konum istemez. |
 
 ## Kararlar
 
@@ -78,6 +81,5 @@ içinde. Yerel `master` gönderilmedi.
 
 | Sıra | İş | Tahmini süre / yer | Gereken karar |
 |---|---|---|---|
-| 1 | Menü kurulumunda isteğe bağlı gerçek kilit ve dönüş çevrimi yap. | 3–5 dk / bu Mac ve kayıtlı cihaz | Çalışmanın kesilebileceği bir zaman seçilmesi gerekir. |
-| 2 | Çoklu cihaz kurallarının kapsamını değerlendir. | 5–10 dk / sohbet ve yerel proje | Sonraki aşamayı başlatma kararı gerekir. |
-| 3 | Güvenli bölge ve konum doğruluğu seçeneklerini değerlendir. | 5–10 dk / sohbet ve yerel proje | Bölge aşamasının onayı gerekir. |
+| 1 | Saat, telefon ve kulaklıkla iç içe kuralı kur ve kilitleme döngüsünü dene. | 5–10 dk / bu Mac ve seçilen cihazlar | Kendi cihazlarını ve uygun zamanı seç. |
+| 2 | Güvenli bölgenin kapsamını değerlendir. | 5–10 dk / sohbet ve yerel proje | Konum aşamasının onayı gerekir. |
