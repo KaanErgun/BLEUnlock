@@ -70,7 +70,9 @@ final class TestBLE {
 }
 final class TestSafeZone {
     var suppressesLock = false
-    var keepAwakeSeconds = 0.0
+    var keepsDisplayAwake = false
+    var remainingSeconds = 0.0
+    var keepAwakeSeconds: Double { keepsDisplayAwake ? remainingSeconds : 0 }
     var keepsUnlocked = false
     var canUnlockHere = false
     var changed: (() -> Void)?
@@ -84,7 +86,8 @@ final class TestSafeZone {
         suppressesLock = false
         keepsUnlocked = false
         canUnlockHere = false
-        keepAwakeSeconds = 0
+        keepsDisplayAwake = false
+        remainingSeconds = 0
         changed?()
         editorChanged?()
     }
@@ -143,6 +146,7 @@ final class AppRuntime {
     var panelChanged: (() -> Void)?
     var pendingUnlock: Timer?
     var zoneActive = false
+    var zoneDisplayActive = false
     var zoneAttempted = false
     var pendingUsesZone = false
     var zoneWakeRequested = false
@@ -247,6 +251,7 @@ let blockers: [(String, (AppRuntime) -> Void)] = [
     ("absent", { $0.ble.presence = false }),
     ("unlock disabled", { $0.ble.unlockRSSI = $0.ble.UNLOCK_DISABLED }),
     ("wake disabled", { $0.prefs.set(false, forKey: "wakeOnProximity") }),
+    ("inside zone without display opt-in", { $0.safeZone.suppressesLock = true }),
 ]
 for (name, block) in blockers {
     wakeRequests = 0
@@ -477,6 +482,7 @@ do {
 // be hidden by a change in the simulated OS lock state.
 func zoneApp(inside: Bool) -> AppRuntime {
     wakeRequests = 0
+    zoneDisplayCalls = []
     let app = keyApp([])
     app.defaultLocked = false
     app.displaySleep = false
@@ -635,20 +641,20 @@ for sleeping in [true, false] {
 }
 
 // Explicit zone access is separate from the default lock exception above.
-func zoneAccessApp(_ state: ProximityState = .away) -> AppRuntime {
+func zoneAccessApp(_ state: ProximityState = .away, keepDisplayAwake: Bool = false) -> AppRuntime {
     let app = zoneApp(inside: true)
-    zoneDisplayCalls = []
     app.defaultLocked = true
     app.manualLock = true
     app.ble.state = state
     app.safeZone.keepsUnlocked = true
     app.safeZone.canUnlockHere = true
-    app.safeZone.keepAwakeSeconds = 116.75
+    app.safeZone.keepsDisplayAwake = keepDisplayAwake
+    app.safeZone.remainingSeconds = 116.75
     return app
 }
 
-func pendingZoneAttempt(_ state: ProximityState = .away) -> (AppRuntime, Timer) {
-    let app = zoneAccessApp(state)
+func pendingZoneAttempt(_ state: ProximityState = .away, keepDisplayAwake: Bool = false) -> (AppRuntime, Timer) {
+    let app = zoneAccessApp(state, keepDisplayAwake: keepDisplayAwake)
     app.safeZoneChanged()
     guard let timer = app.pendingUnlock, timer.isValid, app.pendingUsesZone else {
         fatalError("Expected a pending zone attempt without BLE proximity")
@@ -659,8 +665,108 @@ func pendingZoneAttempt(_ state: ProximityState = .away) -> (AppRuntime, Timer) 
 func revokeZone(_ app: AppRuntime) {
     app.safeZone.canUnlockHere = false
     app.safeZone.keepsUnlocked = false
-    app.safeZone.keepAwakeSeconds = 0
+    app.safeZone.keepsDisplayAwake = false
+    app.safeZone.remainingSeconds = 0
     app.safeZone.suppressesLock = false
+}
+
+// Neither a valid fix nor the lock notification should wake a sleeping display
+// when only automatic unlock is enabled. A real wake is a new opportunity.
+for fresh in [true, false] {
+    let app = zoneAccessApp()
+    app.safeZone.canUnlockHere = fresh
+    app.safeZone.remainingSeconds = fresh ? 110 : 109
+    app.onDisplaySleep()
+    app.onLock()
+    app.safeZoneChanged()
+    check(app.zoneActive && !app.zoneDisplayActive && app.safeZone.keepAwakeSeconds == 0,
+          "An unlock zone can remain active while the display sleeps")
+    check(!app.zoneWakeRequested && wakeRequests == 0 && !zoneDisplayCalls.contains { $0 > 0 },
+          "Display sleep, lock and location updates must respect the display opt-in")
+    check(app.pendingUnlock == nil && app.passwordReads == 0, "Do not schedule input before a real wake")
+    checkNoSubmission(app, "sleeping display in an unlock zone")
+
+    let refreshes = app.safeZone.refreshes
+    app.onDisplayWake()
+    if fresh {
+        check(app.safeZone.refreshes == refreshes, "A fix in the ten-second window is sufficient at wake")
+    } else {
+        check(app.safeZone.refreshes > refreshes && app.pendingUnlock == nil && app.passwordReads == 0,
+              "Wake with an older fix requests fresh evidence before unlocking")
+        app.safeZone.canUnlockHere = true
+        app.safeZone.remainingSeconds = 120
+        app.safeZoneChanged()
+    }
+    check(app.pendingUsesZone && app.pendingUnlock?.isValid == true && wakeRequests == 0,
+          "A verified fix authorizes one attempt after display wake")
+    app.pendingUnlock?.fire()
+    check(app.passwordReads == 1 && postedEvents.count == 4, "Unlock after wake without holding the display awake")
+}
+
+for unlockEnabled in [false, true] {
+    let app = zoneApp(inside: true)
+    app.safeZone.keepsUnlocked = unlockEnabled
+    app.safeZone.canUnlockHere = unlockEnabled
+    app.defaultLocked = true
+    app.displaySleep = true
+    app.safeZoneChanged()
+    app.updatePresence(presence: true, reason: "close")
+    check(wakeRequests == 0 && app.wakeTimer == nil && app.pendingUnlock == nil,
+          "A BLE arrival cannot wake the display in a quiet zone even with wake on proximity enabled")
+    checkNoSubmission(app, "BLE arrival while sleeping in a quiet zone")
+    revokeZone(app)
+    app.safeZoneChanged()
+    depart(app)
+    app.ble.presence = true
+    app.updatePresence(presence: true, reason: "close")
+    check(wakeRequests == 1 && app.wakeTimer?.isValid == true && app.pendingUnlock == nil,
+          "Normal BLE wake resumes after leaving the zone")
+    app.cancelWakeAttempts()
+}
+
+do {
+    let app = zoneApp(inside: true)
+    app.defaultLocked = true
+    app.ble.state = .away
+    app.safeZone.keepsDisplayAwake = true
+    app.safeZone.remainingSeconds = 87.5
+    app.safeZoneChanged()
+    app.onLock()
+    app.onDisplayWake()
+    check(app.zoneDisplayActive && !app.zoneActive && zoneDisplayCalls.last == 87.5,
+          "The independent display preference uses only the remaining fix lifetime")
+    check(app.pendingUnlock == nil && app.passwordReads == 0, "Keeping the display awake grants no zone access")
+    checkNoSubmission(app, "display-only zone")
+    app.safeZone.remainingSeconds = 0
+    app.safeZoneChanged()
+    check(!app.zoneDisplayActive && zoneDisplayCalls.last == 0, "Release display protection at expiry")
+    app.safeZone.remainingSeconds = 120
+    app.safeZoneChanged()
+    check(app.zoneDisplayActive && zoneDisplayCalls.last == 120, "A fresh fix renews display protection")
+    app.defaultLocked = false
+    revokeZone(app)
+    app.safeZoneChanged()
+    check(!app.zoneDisplayActive && zoneDisplayCalls.last == 0, "A display-only zone releases protection on exit")
+    checkLockEffects(app, [], "display-only zone exit does not invent an earlier unlock")
+}
+
+do {
+    let (app, timer) = pendingZoneAttempt(keepDisplayAwake: true)
+    app.safeZone.keepsDisplayAwake = false
+    app.safeZoneChanged()
+    check(app.zoneActive && !app.zoneDisplayActive && zoneDisplayCalls.last == 0,
+          "Turning off display protection releases it without revoking zone access")
+    check(app.pendingUnlock === timer && timer.isValid, "The separate unlock permission remains valid")
+    app.safeZone.keepsDisplayAwake = true
+    app.safeZone.keepsUnlocked = false
+    app.safeZone.canUnlockHere = false
+    app.safeZoneChanged()
+    check(!app.zoneActive && app.zoneDisplayActive && zoneDisplayCalls.last == 116.75,
+          "Turning off zone access leaves display protection independent")
+    timer.fire()
+    check(!timer.isValid && app.pendingUnlock == nil && app.passwordReads == 0,
+          "Display protection cannot authorize a canceled zone attempt")
+    checkNoSubmission(app, "unlock preference turned off")
 }
 
 do {
@@ -669,7 +775,7 @@ do {
     app.safeZoneChanged()
     check(app.pendingUnlock === bleTimer && !app.pendingUsesZone, "Default lock exception preserves BLE access")
     app.safeZone.keepsUnlocked = true
-    app.safeZone.keepAwakeSeconds = 120
+    app.safeZone.remainingSeconds = 120
     app.safeZone.canUnlockHere = true
     app.safeZoneChanged()
     guard let zoneTimer = app.pendingUnlock else { fatalError("No replacement zone timer") }
@@ -699,7 +805,8 @@ for inside in [true, false] {
 
 for state in [ProximityState.away, .unknown] {
     let (app, timer) = pendingZoneAttempt(state)
-    check(app.zoneActive && zoneDisplayCalls.last == 116.75, "Use the remaining fix lifetime for the assertion")
+    check(app.zoneActive && !app.zoneDisplayActive && !zoneDisplayCalls.contains { $0 > 0 },
+          "Zone access alone grants no permission to hold the display awake")
     check(app.passwordReads == 0 && postedEvents.isEmpty, "Zone unlock retains the submission delay")
     app.safeZoneChanged()
     app.presenceUncertain()
@@ -722,11 +829,12 @@ for state in [ProximityState.away, .unknown] {
 }
 
 do {
-    let app = zoneAccessApp()
+    let app = zoneAccessApp(keepDisplayAwake: true)
     app.defaultLocked = false
     app.safeZoneChanged()
+    check(app.zoneDisplayActive && zoneDisplayCalls.last == 116.75, "Use the remaining fix lifetime for the assertion")
     check(app.pendingUnlock == nil && app.passwordReads == 0, "An open desktop needs no credentials")
-    app.safeZone.keepAwakeSeconds = 90
+    app.safeZone.remainingSeconds = 90
     app.safeZone.canUnlockHere = false
     app.safeZoneChanged()
     check(zoneDisplayCalls.last == 90, "An older valid fix still provides a bounded assertion")
@@ -737,12 +845,12 @@ do {
           "A locked screen requires a refresh when zone evidence is too old for submission")
     checkNoSubmission(app, "stale zone evidence")
     app.safeZone.canUnlockHere = true
-    app.safeZone.keepAwakeSeconds = 120
+    app.safeZone.remainingSeconds = 120
     app.safeZoneChanged()
     check(app.pendingUsesZone && app.pendingUnlock?.isValid == true, "A verified refresh permits a new attempt")
     revokeZone(app)
     app.safeZoneChanged()
-    check(!app.zoneActive && zoneDisplayCalls.last == 0, "Zone exit releases sleep prevention")
+    check(!app.zoneActive && !app.zoneDisplayActive && zoneDisplayCalls.last == 0, "Zone exit releases sleep prevention")
     check(app.pendingUnlock == nil && app.passwordReads == 0, "Zone exit cancels delayed submission")
 }
 
@@ -794,7 +902,7 @@ for (reason, cancel) in zoneCancellations {
 }
 
 do {
-    let app = zoneAccessApp()
+    let app = zoneAccessApp(keepDisplayAwake: true)
     app.sessionActive = false
     app.safeZoneChanged()
     app.onLock()
@@ -804,7 +912,7 @@ do {
 }
 
 do {
-    let (app, timer) = pendingZoneAttempt()
+    let (app, timer) = pendingZoneAttempt(keepDisplayAwake: true)
     app.sessionResigned()
     check(app.sessionInactive && zoneDisplayCalls.last == 0 && !timer.isValid, "Release zone access on session change")
     check(app.ble.suspensions == 1 && app.ble.state == .unknown && app.safeZone.suspensions == 1,
@@ -819,7 +927,7 @@ do {
 }
 
 do {
-    let (app, timer) = pendingZoneAttempt()
+    let (app, timer) = pendingZoneAttempt(keepDisplayAwake: true)
     app.onSystemSleep()
     check(!timer.isValid && zoneDisplayCalls.last == 0 && !app.safeZone.keepsUnlocked,
           "System sleep revokes pending input and sleep prevention")
@@ -831,7 +939,7 @@ do {
 }
 
 do {
-    let app = zoneAccessApp()
+    let app = zoneAccessApp(keepDisplayAwake: true)
     app.displaySleep = true
     app.onLock()
     app.safeZoneChanged()
@@ -854,7 +962,7 @@ do {
     app.safeZone.suppressesLock = true
     app.safeZone.keepsUnlocked = true
     app.safeZone.canUnlockHere = true
-    app.safeZone.keepAwakeSeconds = 120
+    app.safeZone.remainingSeconds = 120
     app.safeZoneChanged()
     app.onLock()
     app.safeZoneChanged()
@@ -874,7 +982,7 @@ do {
 }
 
 for wakeOnly in [true, false] {
-    let app = zoneAccessApp()
+    let app = zoneAccessApp(keepDisplayAwake: true)
     if wakeOnly {
         app.prefs.set(true, forKey: "wakeWithoutUnlocking")
     } else {
@@ -885,6 +993,8 @@ for wakeOnly in [true, false] {
     app.onDisplayWake()
     check(app.pendingUnlock == nil && app.passwordReads == 0 && app.safeZone.refreshes == 0,
           "Respect global unlock settings before scheduling zone access")
+    check(app.zoneDisplayActive && zoneDisplayCalls.last == 116.75,
+          "Global unlock restrictions do not disable explicit display protection")
     checkNoSubmission(app, "global unlock settings")
 }
 

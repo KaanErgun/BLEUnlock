@@ -29,27 +29,51 @@ func testStore() throws {
         let original = try JSONSerialization.data(withJSONObject: legacy)
         prefs.set(original, forKey: key)
         let expected = SafeZone(latitude: 0, longitude: 0, accuracy: 25, lockInside: lock)
-        check(try SafeZoneStore.load(from: prefs) == expected && !expected.keepUnlocked,
-              "Original v1 records never opt into keeping a session unlocked")
+        check(try SafeZoneStore.load(from: prefs) == expected && !expected.keepUnlocked && !expected.keepDisplayAwake,
+              "Original v1 records have both opt-ins disabled")
         check(prefs.data(forKey: key) == original, "Reading old settings never rewrites them")
 
-        for invalid in [NSNull(), "true", 1, 0, [], [:]] as [Any] {
-            var damaged = legacy
-            damaged["keepUnlocked"] = invalid
-            let record = try JSONSerialization.data(withJSONObject: damaged)
-            prefs.set(record, forKey: key)
-            expectFailure({ _ = try SafeZoneStore.load(from: prefs) }, "Malformed opt-in accepted")
-            check(prefs.data(forKey: key) == record, "Invalid opt-in was silently rewritten")
+        for field in ["keepUnlocked", "keepDisplayAwake"] {
+            for invalid in [NSNull(), "true", 1, 0, [], [:]] as [Any] {
+                var damaged = legacy
+                damaged[field] = invalid
+                let record = try JSONSerialization.data(withJSONObject: damaged)
+                prefs.set(record, forKey: key)
+                expectFailure({ _ = try SafeZoneStore.load(from: prefs) }, "Malformed opt-in accepted")
+                check(prefs.data(forKey: key) == record, "Invalid opt-in was silently rewritten")
+            }
+        }
+
+        for unlock in [false, true] {
+            var previous = legacy
+            previous["keepUnlocked"] = unlock
+            let data = try JSONSerialization.data(withJSONObject: previous)
+            prefs.set(data, forKey: key)
+            if lock && unlock {
+                expectFailure({ _ = try SafeZoneStore.load(from: prefs) }, "Conflicting previous record accepted")
+            } else {
+                let migrated = try SafeZoneStore.load(from: prefs)
+                check(migrated?.keepUnlocked == unlock && migrated?.keepDisplayAwake == false,
+                      "An old session opt-in survives without enabling display wake")
+            }
+            check(prefs.data(forKey: key) == data, "Compatibility reads are side-effect free")
+
+            for display in [false, true] {
+                let value = SafeZone(latitude: 0, longitude: 0, accuracy: 25, lockInside: lock,
+                                     keepUnlocked: unlock, keepDisplayAwake: display)
+                if lock && (unlock || display) {
+                    prefs.set(original, forKey: key)
+                    expectFailure({ try SafeZoneStore.save(value, to: prefs) }, "Conflicting settings saved")
+                    check(prefs.data(forKey: key) == original, "Invalid save must not overwrite a valid zone")
+                    prefs.set(try JSONEncoder().encode(value), forKey: key)
+                    expectFailure({ _ = try SafeZoneStore.load(from: prefs) }, "Conflicting settings accepted on read")
+                } else {
+                    try SafeZoneStore.save(value, to: prefs)
+                    check(try SafeZoneStore.load(from: prefs) == value, "Independent opt-ins survive relaunch")
+                }
+            }
         }
     }
-    let automatic = SafeZone(latitude: 0, longitude: 0, accuracy: 25, keepUnlocked: true)
-    try SafeZoneStore.save(automatic, to: prefs)
-    check(try SafeZoneStore.load(from: prefs) == automatic, "An explicit opt-in survives relaunch")
-    let conflict = SafeZone(latitude: 0, longitude: 0, accuracy: 25, lockInside: true, keepUnlocked: true)
-    expectFailure({ try SafeZoneStore.save(conflict, to: prefs) }, "Conflicting settings saved")
-    check(try SafeZoneStore.load(from: prefs) == automatic, "Invalid save must not overwrite a valid zone")
-    prefs.set(try JSONEncoder().encode(conflict), forKey: key)
-    expectFailure({ _ = try SafeZoneStore.load(from: prefs) }, "Conflicting settings accepted on read")
 
     let zone = SafeZone(latitude: -12.5, longitude: 15.25, accuracy: 24.7)
     try SafeZoneStore.save(zone, to: prefs)

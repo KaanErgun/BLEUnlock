@@ -46,10 +46,14 @@ private final class ZoneEditorModel: NSObject, ObservableObject, NSWindowDelegat
     @Published var radius: Double
     @Published var lockInside: Bool {
         didSet {
-            if lockInside { keepUnlocked = false }
+            if lockInside {
+                keepUnlocked = false
+                keepDisplayAwake = false
+            }
         }
     }
     @Published var keepUnlocked: Bool
+    @Published var keepDisplayAwake: Bool
     @Published var locating = false
     @Published var errorMessage: String?
     var monitor: SafeZoneMonitor { app.safeZone }
@@ -59,14 +63,17 @@ private final class ZoneEditorModel: NSObject, ObservableObject, NSWindowDelegat
         center = app.safeZone.zone
         radius = app.safeZone.zone?.radius ?? 200
         lockInside = app.safeZone.zone?.lockInside ?? false
-        keepUnlocked = app.safeZone.zone?.keepUnlocked ?? false
+        // Only a new draft starts with location access selected. Saving requires consent.
+        keepUnlocked = app.safeZone.zone?.keepUnlocked ?? !app.safeZone.invalidRecord
+        keepDisplayAwake = app.safeZone.zone?.keepDisplayAwake ?? false
         super.init()
     }
 
     var draft: SafeZone? {
         guard let center = center else { return nil }
         return SafeZone(latitude: center.latitude, longitude: center.longitude, accuracy: center.accuracy,
-                        radius: radius, lockInside: lockInside, keepUnlocked: !lockInside && keepUnlocked)
+                        radius: radius, lockInside: lockInside, keepUnlocked: !lockInside && keepUnlocked,
+                        keepDisplayAwake: !lockInside && keepDisplayAwake)
     }
 
     var keepWarning: String {
@@ -134,20 +141,12 @@ private struct SafeZoneEditor: View {
     private var monitor: SafeZoneMonitor { model.monitor }
 
     private var keepUnlockedOption: some View {
-        let choice = Binding(get: { model.keepUnlocked }, set: { requested in
-            if requested { confirmKeepUnlocked = true }
-            else { model.keepUnlocked = false }
-        })
-        return VStack(alignment: .leading, spacing: 8) {
-            Toggle(isOn: choice) {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: $model.keepUnlocked) {
                 Text(t("zone_keep")).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             .accessibilityLabel(t("zone_keep"))
-            .alert(t("zone_keep_confirm"), isPresented: $confirmKeepUnlocked) {
-                Button(t("cancel"), role: .cancel) {}
-                Button(t("zone_keep"), role: .destructive) { model.keepUnlocked = true }
-            } message: { Text(model.keepWarning) }
             if model.keepUnlocked {
                 Label {
                     Text(model.keepWarning).fixedSize(horizontal: false, vertical: true)
@@ -211,6 +210,12 @@ private struct SafeZoneEditor: View {
                 if !model.lockInside {
                     Divider()
                     keepUnlockedOption
+                    Divider()
+                    Toggle(isOn: $model.keepDisplayAwake) {
+                        Text(t("zone_display")).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                    }.toggleStyle(.switch).accessibilityLabel(t("zone_display"))
+                    Text(model.keepDisplayAwake ? t("zone_display_on") : t("zone_display_help"))
+                        .foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .padding(16)
@@ -249,10 +254,22 @@ private struct SafeZoneEditor: View {
                 Spacer()
                 Button(t("cancel")) { model.app.zoneWindow?.close() }.keyboardShortcut(.cancelAction)
                 Button(t("rule_save")) {
-                    if let draft = model.draft, draft.isValid { model.save(draft) }
+                    guard let draft = model.draft, draft.isValid else { return }
+                    if draft.requiresUnlockConfirmation(replacing: monitor.zone) {
+                        confirmKeepUnlocked = true
+                    } else {
+                        model.save(draft)
+                    }
                 }
                 .disabled(model.locating || model.draft?.isValid != true || model.draft == monitor.zone)
                 .keyboardShortcut(.defaultAction)
+                .alert(t("zone_keep_confirm"), isPresented: $confirmKeepUnlocked) {
+                    Button(t("cancel"), role: .cancel) {}
+                    Button(t("zone_keep"), role: .destructive) {
+                        guard let draft = model.draft, draft.isValid else { return }
+                        model.save(draft)
+                    }
+                } message: { Text(model.keepWarning) }
             }
         }
         .padding(20)

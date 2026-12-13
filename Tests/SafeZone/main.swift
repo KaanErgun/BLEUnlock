@@ -9,9 +9,21 @@ let enabled = SafeZone(latitude: 0, longitude: 0, accuracy: 25, lockInside: true
 let automatic = SafeZone(latitude: 0, longitude: 0, accuracy: 25, keepUnlocked: true)
 let conflict = SafeZone(latitude: 0, longitude: 0, accuracy: 25, lockInside: true, keepUnlocked: true)
 check(!zone.keepUnlocked && !enabled.keepUnlocked, "Keeping a session unlocked requires an explicit opt-in")
+check(!zone.keepDisplayAwake && !automatic.keepDisplayAwake, "Neither defaults nor unlocking opt into display wake")
 check(automatic.isValid && !conflict.isValid, "Locking inside and keeping unlocked are mutually exclusive")
 check(zone.isValid && zone.radius == 200 && !zone.lockInside, "Defaults for a new zone")
 check(enabled.isValid && enabled.lockInside, "Allow locking inside a zone")
+check(automatic.requiresUnlockConfirmation(replacing: nil), "First location unlock requires consent")
+check(automatic.requiresUnlockConfirmation(replacing: zone), "Enabling location unlock requires consent")
+check(automatic.requiresUnlockConfirmation(replacing: conflict), "Never infer consent from an invalid record")
+check(!zone.requiresUnlockConfirmation(replacing: automatic), "Revoking access needs no confirmation")
+let both = SafeZone(latitude: 0, longitude: 0, accuracy: 25, keepUnlocked: true, keepDisplayAwake: true)
+check(!both.requiresUnlockConfirmation(replacing: automatic), "Display-only changes keep prior consent")
+for changed in [SafeZone(latitude: 1, longitude: 0, accuracy: 25, keepUnlocked: true),
+                SafeZone(latitude: 0, longitude: 1, accuracy: 25, keepUnlocked: true),
+                SafeZone(latitude: 0, longitude: 0, accuracy: 25, radius: 250, keepUnlocked: true)] {
+    check(changed.requiresUnlockConfirmation(replacing: automatic), "Moving or resizing requires new consent")
+}
 for latitude: Double in [-90, 90] {
     for longitude: Double in [-180, 180] {
         for radius: Double in [50, 2000] {
@@ -76,15 +88,27 @@ for value in nonfinite + [-0.01] {
 let statuses: [ZoneStatus] = [.unconfigured, .checking, .denied, .unavailable, .timedOut,
                               .uncertain, .inside, .outside, .invalid]
 for status in statuses {
-    for inactive in [nil, zone, enabled, conflict] as [SafeZone?] {
-        check(!SafeZonePolicy.keepsUnlocked(zone: inactive, status: status), "No implicit access to a session")
-    }
-    check(!SafeZonePolicy.suppressesLock(zone: conflict, status: status), "Conflicting settings disable exceptions")
-    check(SafeZonePolicy.keepsUnlocked(zone: automatic, status: status) == (status == .inside),
-          "Only verified presence permits keeping the Mac unlocked")
     check(!SafeZonePolicy.suppressesLock(zone: nil, status: status), "No zone configured")
-    check(!SafeZonePolicy.suppressesLock(zone: enabled, status: status), "User permits automatic locking")
-    check(SafeZonePolicy.suppressesLock(zone: zone, status: status) == (status == .inside),
-          "Only confirmed presence in the zone suppresses locking")
+    check(!SafeZonePolicy.keepsUnlocked(zone: nil, status: status), "No implicit access to a session")
+    check(!SafeZonePolicy.keepsDisplayAwake(zone: nil, status: status), "No implicit display assertion")
+}
+
+for lock in [false, true] {
+    for unlock in [false, true] {
+        for display in [false, true] {
+            let setting = SafeZone(latitude: 0, longitude: 0, accuracy: 25, lockInside: lock,
+                                   keepUnlocked: unlock, keepDisplayAwake: display)
+            check(setting.isValid == (!lock || (!unlock && !display)), "Only lock-inside conflicts with opt-ins")
+            for status in statuses {
+                let inside = !lock && status == .inside
+                check(SafeZonePolicy.suppressesLock(zone: setting, status: status) == inside,
+                      "Only confirmed presence in an eligible zone suppresses locking")
+                check(SafeZonePolicy.keepsUnlocked(zone: setting, status: status) == (inside && unlock),
+                      "Display preference cannot grant or revoke session access")
+                check(SafeZonePolicy.keepsDisplayAwake(zone: setting, status: status) == (inside && display),
+                      "Session preference cannot grant or revoke display wake")
+            }
+        }
+    }
 }
 print("SafeZone: \(checks) checks passed")

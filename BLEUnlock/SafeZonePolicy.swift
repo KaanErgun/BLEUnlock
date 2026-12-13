@@ -5,15 +5,17 @@ struct SafeZone: Codable, Equatable {
     let radius: Double
     let lockInside: Bool
     let keepUnlocked: Bool
+    let keepDisplayAwake: Bool
 
     init(latitude: Double, longitude: Double, accuracy: Double, radius: Double = 200,
-         lockInside: Bool = false, keepUnlocked: Bool = false) {
+         lockInside: Bool = false, keepUnlocked: Bool = false, keepDisplayAwake: Bool = false) {
         self.latitude = latitude
         self.longitude = longitude
         self.accuracy = accuracy
         self.radius = radius
         self.lockInside = lockInside
         self.keepUnlocked = keepUnlocked
+        self.keepDisplayAwake = keepDisplayAwake
     }
 
     init(from decoder: Decoder) throws {
@@ -23,14 +25,22 @@ struct SafeZone: Codable, Equatable {
         accuracy = try fields.decode(Double.self, forKey: .accuracy)
         radius = try fields.decode(Double.self, forKey: .radius)
         lockInside = try fields.decode(Bool.self, forKey: .lockInside)
-        // Original v1 records lack this opt-in. Explicit null and wrong types are invalid.
+        // Missing opt-ins default to off for older v1 records. Explicit null and wrong types are invalid.
         keepUnlocked = fields.contains(.keepUnlocked) ? try fields.decode(Bool.self, forKey: .keepUnlocked) : false
+        keepDisplayAwake = fields.contains(.keepDisplayAwake)
+            ? try fields.decode(Bool.self, forKey: .keepDisplayAwake) : false
+    }
+
+    func requiresUnlockConfirmation(replacing saved: SafeZone?) -> Bool {
+        guard keepUnlocked else { return false }
+        guard let saved = saved, saved.isValid, saved.keepUnlocked else { return true }
+        return latitude != saved.latitude || longitude != saved.longitude || radius != saved.radius
     }
 
     var isValid: Bool {
         (-90...90).contains(latitude) && (-180...180).contains(longitude)
             && (50...2000).contains(radius) && accuracy >= 0 && accuracy <= radius
-            && !(lockInside && keepUnlocked)
+            && !(lockInside && (keepUnlocked || keepDisplayAwake))
     }
 }
 
@@ -64,5 +74,9 @@ enum SafeZonePolicy {
 
     static func keepsUnlocked(zone: SafeZone?, status: ZoneStatus) -> Bool {
         zone?.keepUnlocked == true && suppressesLock(zone: zone, status: status)
+    }
+
+    static func keepsDisplayAwake(zone: SafeZone?, status: ZoneStatus) -> Bool {
+        zone?.keepDisplayAwake == true && suppressesLock(zone: zone, status: status)
     }
 }

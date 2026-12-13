@@ -43,6 +43,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     var pendingUnlock: Timer?
     var pendingUsesZone = false
     var zoneActive = false
+    var zoneDisplayActive = false
     var zoneAttempted = false
     var zoneWakeRequested = false
     var sessionInactive = false
@@ -291,12 +292,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     func startWakeAttempts() {
         cancelWakeAttempts()
         guard displaySleep && !systemSleep && !manualLock && ble.presence &&
+            (!safeZone.suppressesLock || safeZone.keepsDisplayAwake) &&
             ble.unlockRSSI != ble.UNLOCK_DISABLED && prefs.bool(forKey: "wakeOnProximity") else { return }
         requestDisplayWake()
         // Bound the user-activity assertion: one immediate request and two retries.
         let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             guard let self = self else { return }
             guard self.displaySleep && !self.systemSleep && !self.manualLock && self.ble.presence &&
+                (!self.safeZone.suppressesLock || self.safeZone.keepsDisplayAwake) &&
                 self.ble.unlockRSSI != self.ble.UNLOCK_DISABLED && self.prefs.bool(forKey: "wakeOnProximity") else {
                 self.cancelWakeAttempts()
                 return
@@ -353,6 +356,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     func attemptZoneUnlock(refresh: Bool) {
         guard !sessionInactive, !systemSleep, !zoneAttempted, !invalidRule,
               ble.unlockRSSI != ble.UNLOCK_DISABLED, !prefs.bool(forKey: "wakeWithoutUnlocking") else { return }
+        // Without the display opt-in, wait for a real wake before requesting a new fix.
+        guard !displaySleep || safeZone.keepsDisplayAwake else { return }
         guard zoneUnlockAllowed() else {
             if refresh { safeZone.refreshForUnlock() }
             return
@@ -374,12 +379,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func safeZoneChanged() {
         let wasActive = zoneActive
-        let seconds = !systemSleep && !sessionInactive && safeZone.keepsUnlocked &&
-            isCurrentConsoleSession() ? safeZone.keepAwakeSeconds : 0
-        zoneActive = seconds > 0
-        if zoneActive || wasActive {
+        let inside = safeZone.suppressesLock
+        let activeSession = inside && !systemSleep && !sessionInactive && isCurrentConsoleSession()
+        zoneActive = activeSession && safeZone.keepsUnlocked
+        let seconds = activeSession ? safeZone.keepAwakeSeconds : 0
+        if seconds > 0 || zoneDisplayActive {
             // The OS releases this assertion even if the next fix never arrives.
             _ = setZoneDisplayAwake(seconds)
+        }
+        zoneDisplayActive = seconds > 0
+        if !zoneDisplayActive {
+            zoneWakeRequested = false
+            if displaySleep && inside { cancelWakeAttempts() }
         }
         if zoneActive {
             attemptZoneUnlock(refresh: false)
@@ -554,8 +565,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onDisplaySleep() {
         lockLogger.info("display_sleep")
         displaySleep = true
-        cancelPendingUnlock()
-        if safeZone.keepsUnlocked && isScreenLocked() { attemptZoneUnlock(refresh: true) }
+        cancelWakeAttempts()
+        if safeZone.keepsDisplayAwake && safeZone.keepsUnlocked && isScreenLocked() {
+            attemptZoneUnlock(refresh: true)
+        }
     }
 
     @objc func onSystemWake() {

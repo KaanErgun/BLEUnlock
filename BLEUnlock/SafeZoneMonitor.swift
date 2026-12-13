@@ -137,6 +137,7 @@ final class SafeZoneMonitor {
 
     var suppressesLock: Bool { SafeZonePolicy.suppressesLock(zone: zone, status: status) }
     var keepsUnlocked: Bool { SafeZonePolicy.keepsUnlocked(zone: zone, status: status) }
+    var keepsDisplayAwake: Bool { SafeZonePolicy.keepsDisplayAwake(zone: zone, status: status) }
 
     var canUnlockHere: Bool {
         guard keepsUnlocked, let sample = location else { return false }
@@ -150,7 +151,7 @@ final class SafeZoneMonitor {
     }
 
     var keepAwakeSeconds: TimeInterval {
-        guard keepsUnlocked, let sample = location else { return 0 }
+        guard keepsDisplayAwake, let sample = location else { return 0 }
         let timestamp = sample.timestamp.timeIntervalSince1970
         let instant = now().timeIntervalSince1970
         guard SafeZonePolicy.fresh(timestamp: timestamp, now: instant) else { return 0 }

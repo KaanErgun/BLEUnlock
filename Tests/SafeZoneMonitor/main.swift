@@ -35,14 +35,14 @@ func check(_ condition: Bool, _ message: String) {
 let zone = SafeZone(latitude: 0, longitude: 0, accuracy: 10)
 let lockInside = SafeZone(latitude: 0, longitude: 0, accuracy: 10, lockInside: true)
 
-func withMonitor(_ initial: SafeZone? = nil, corrupt: Bool = false,
+func withMonitor(_ initial: SafeZone? = nil, stored: Data? = nil,
                  requestTimeout: TimeInterval = 30,
                  test: (SafeZoneMonitor, TestZoneSource, UserDefaults) throws -> Void) throws {
     let suite = "BLEUnlock.SafeZoneMonitor.Tests." + UUID().uuidString
     guard let prefs = UserDefaults(suiteName: suite) else { fatalError("Cannot create test suite") }
     defer { prefs.removePersistentDomain(forName: suite) }
     if let initial = initial { try SafeZoneStore.save(initial, to: prefs) }
-    if corrupt { prefs.set(Data("invalid".utf8), forKey: "safeZone.v1") }
+    if let stored = stored { prefs.set(stored, forKey: "safeZone.v1") }
     let source = TestZoneSource()
     let monitor = SafeZoneMonitor(prefs: prefs, source: source, requestTimeout: requestTimeout,
                                   now: { source.now })
@@ -212,7 +212,7 @@ try withMonitor(zone) { monitor, source, _ in
     check(monitor.suppressesLock, "Post-wake measurement restores the exception")
 }
 
-try withMonitor(corrupt: true) { monitor, source, _ in
+try withMonitor(stored: Data("invalid".utf8)) { monitor, source, _ in
     check(source.requests.isEmpty && monitor.invalidRecord && monitor.status == .invalid, "Malformed data is visible")
     check(!monitor.suppressesLock, "Corrupt data cannot suppress locking")
     try monitor.save(zone)
@@ -358,9 +358,10 @@ try withMonitor(zone, requestTimeout: shortTimeout) { monitor, source, _ in
     check(monitor.suppressesLock && monitor.status == .inside, "Successful silent refresh cancels the deadline")
 }
 
-let automatic = SafeZone(latitude: 0, longitude: 0, accuracy: 10, keepUnlocked: true)
+let combined = SafeZone(latitude: 0, longitude: 0, accuracy: 10, keepUnlocked: true, keepDisplayAwake: true)
 func checkNoAccess(_ monitor: SafeZoneMonitor, _ reason: String) {
-    check(!monitor.keepsUnlocked && !monitor.canUnlockHere && monitor.keepAwakeSeconds == 0, reason)
+    check(!monitor.keepsUnlocked && !monitor.canUnlockHere && !monitor.keepsDisplayAwake
+          && monitor.keepAwakeSeconds == 0, reason)
 }
 
 for initial in [nil, zone, lockInside] as [SafeZone?] {
@@ -376,7 +377,50 @@ for initial in [nil, zone, lockInside] as [SafeZone?] {
     }
 }
 
-try withMonitor(automatic) { monitor, source, _ in
+let previousZone = Data(#"{"latitude":0,"longitude":0,"accuracy":10,"radius":200,"lockInside":false,"keepUnlocked":true}"#.utf8)
+try withMonitor(stored: previousZone) { monitor, source, prefs in
+    source.received?(source.fix())
+    check(monitor.keepsUnlocked && monitor.canUnlockHere, "Keep the existing session opt-in")
+    check(!monitor.keepsDisplayAwake && monitor.keepAwakeSeconds == 0, "No implicit display wake for old records")
+    check(prefs.data(forKey: "safeZone.v1") == previousZone, "Activation leaves the old record intact")
+}
+
+for unlock in [false, true] {
+    for display in [false, true] {
+        let setting = SafeZone(latitude: 0, longitude: 0, accuracy: 10,
+                               keepUnlocked: unlock, keepDisplayAwake: display)
+        try withMonitor(setting) { monitor, source, _ in
+            checkNoAccess(monitor, "Both opt-ins require a verified measurement")
+            source.received?(source.fix(age: 3))
+            check(monitor.suppressesLock, "All four configurations preserve the lock exception")
+            check(monitor.keepsUnlocked == unlock && monitor.canUnlockHere == unlock,
+                  "Only the session opt-in permits unlock")
+            check(monitor.keepsDisplayAwake == display && monitor.keepAwakeSeconds == (display ? 117 : 0),
+                  "Only the display opt-in enables a bounded assertion")
+            source.now.addTimeInterval(8)
+            check(monitor.keepsUnlocked == unlock && !monitor.canUnlockHere, "Older evidence cannot open a session")
+            check(monitor.keepsDisplayAwake == display && monitor.keepAwakeSeconds == (display ? 109 : 0),
+                  "Display lifetime is independent of the ten-second window")
+            let requests = source.requests
+            monitor.refreshForUnlock()
+            check(source.requests == (unlock ? requests + [false] : requests), "Display preference cannot trigger unlock refresh")
+            source.received?(source.fix(longitude: 0.01))
+            checkNoAccess(monitor, "Leaving the zone revokes both opt-ins")
+        }
+    }
+}
+
+try withMonitor(combined) { monitor, source, _ in
+    source.received?(source.fix())
+    try monitor.save(SafeZone(latitude: 0, longitude: 0, accuracy: 10, keepDisplayAwake: true))
+    check(!monitor.keepsUnlocked && !monitor.canUnlockHere && monitor.keepsDisplayAwake,
+          "Disabling session access leaves display wake intact")
+    try monitor.save(SafeZone(latitude: 0, longitude: 0, accuracy: 10, keepUnlocked: true))
+    check(monitor.keepsUnlocked && monitor.canUnlockHere && !monitor.keepsDisplayAwake && monitor.keepAwakeSeconds == 0,
+          "Disabling display wake removes its assertion without revoking approved session access")
+}
+
+try withMonitor(combined) { monitor, source, _ in
     checkNoAccess(monitor, "The saved setting alone is not proof of proximity")
     monitor.refreshForUnlock()
     check(source.requests == [false], "Reuse an outstanding startup request without prompting")
@@ -406,7 +450,7 @@ try withMonitor(automatic) { monitor, source, _ in
     checkNoAccess(monitor, "Backward clock adjustments invalidate a now-future fix")
 }
 
-try withMonitor(automatic) { monitor, source, _ in
+try withMonitor(combined) { monitor, source, _ in
     let invalid: [CLLocation?] = [nil, source.fix(accuracy: -1), source.fix(accuracy: .nan),
                                   source.fix(latitude: 91), source.fix(age: -1), source.fix(age: 120),
                                   source.fix(longitude: 0.002, accuracy: 40), source.fix(longitude: 0.01)]
@@ -453,7 +497,7 @@ try withMonitor(automatic) { monitor, source, _ in
     checkNoAccess(monitor, "Removing opt-in revokes access immediately")
 }
 
-try withMonitor(automatic, requestTimeout: shortTimeout) { monitor, source, _ in
+try withMonitor(combined, requestTimeout: shortTimeout) { monitor, source, _ in
     source.received?(source.fix())
     var results: [ZoneStatus] = []
     monitor.useCurrentLocation { _, status in results.append(status) }

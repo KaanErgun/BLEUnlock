@@ -89,8 +89,8 @@ are shared settings, with a separate timer for each device. A weak signal starts
 A missing signal counts as away after its timeout. A pending result cannot trigger a Bluetooth unlock.
 When the rule becomes false, normal auto-lock settings apply. When it becomes true,
 normal wake and unlock settings apply. After **Lock Screen Now**, Bluetooth unlock
-requires the rule to become false and then true. **Keep Mac unlocked** in a safe
-zone can unlock independently of this rule.
+requires the rule to become false and then true. **Unlock by location** can
+unlock the Mac independently of this rule in a confirmed safe zone.
 
 To return to a single device, remove the extra devices and empty groups, then save.
 **Cancel** discards edits. If a saved rule cannot be read, open the editor and save a
@@ -114,9 +114,10 @@ it off for every device, including devices with custom thresholds.
 ### Safe zone on macOS 12 or later
 
 Open **Status → Safe zone** at the place you want to use. Click **Use current location**
-to request location access. Check the center and reported accuracy, choose a radius
-from 50 to 2,000 meters and click **Save**. The initial radius is 200 meters.
-BLEUnlock stores one zone on this Mac and keeps no location history.
+to request location access. Check the center and reported accuracy, then choose a
+radius from 50 to 2,000 meters. The initial radius is 200 meters. Review the
+options below before saving. BLEUnlock stores one zone on this Mac and keeps no
+location history.
 
 **Auto-lock inside this zone** starts off. BLEUnlock pauses automatic locking only
 when the distance from the center plus the current horizontal accuracy fits inside
@@ -127,21 +128,25 @@ least two minutes old or an uncertain boundary restores normal locking.
 
 If your devices are still away, leaving the zone, removing it or turning on
 **Auto-lock inside this zone** can lock the Mac immediately. Bringing the required
-devices back cancels a pending lock. Removing the zone or turning on **Auto-lock
-inside this zone** stops location checks and clears **Keep Mac unlocked**.
+devices back cancels a pending lock. The two options below are independent.
+They are available only while **Auto-lock inside this zone** is off. Removing
+the zone or turning on auto-lock inside it stops location checks and clears
+both options.
 
-#### Keep Mac unlocked
+#### Unlock by location
 
-This separate option is off by default, including for zones saved before the
-option was added. To enable it, leave **Auto-lock inside this zone** off, turn on
-**Keep Mac unlocked**, confirm the warning and click **Save**.
+New zones start with **Unlock by location** selected. To allow it, click
+**Save**, review the warning and confirm **Unlock by location**. Changing
+the center or radius with this option on requires confirmation again.
+
+To use only your Bluetooth rule for unlocking, turn this option off before
+saving. Existing zones retain their previous choice. If you never enabled
+location unlock for a saved zone, it stays off.
 
 **Anyone nearby could use your Mac.** An inaccurate location estimate can put
 the Mac inside the zone by mistake. BLEUnlock may unlock it again even after
 **Lock Screen Now**. Disable auto-unlock before leaving the Mac unattended.
 
-- While the Mac is confirmed inside, BLEUnlock requests a time-limited
-  `PreventUserIdleDisplaySleep` assertion. Keeping the screen on uses more battery.
 - A password unlock based on location requires an inside reading no more than
   10 seconds old. No nearby Bluetooth device is required. **Unlock RSSI → Disable**
   and **Wake without Unlocking** each block automatic password entry.
@@ -152,16 +157,29 @@ Automatic unlocking is not guaranteed. Use this only in a single signed-in user
 session. It cannot sign you in after a restart, unlock FileVault or wake a
 sleeping Mac with the lid closed.
 
+#### Keep display awake
+
+This option starts off for both new and existing zones. While BLEUnlock has
+confirmed the Mac is inside and paused auto-lock, the display dims and sleeps
+on its usual schedule. Even **Wake on Proximity** leaves it asleep. When you
+wake the display, BLEUnlock can try to unlock the Mac if your settings allow
+it and the location check passes.
+
+Turn this option on to keep the display awake while idle. BLEUnlock requests
+a time-limited `PreventUserIdleDisplaySleep` assertion while the Mac is inside.
+This can use more battery. Keeping the display awake alone never grants
+permission to unlock the Mac.
+
 ## Options
 
 Option | Description
 -------|---
-Lock Screen Now | Locks the screen even if your devices are nearby. In a confirmed safe zone, **Keep Mac unlocked** can unlock it again without a change in proximity.
+Lock Screen Now | Locks the screen even if your devices are nearby. In a confirmed safe zone, **Unlock by location** can unlock it again without a change in proximity.
 Unlock RSSI | Bluetooth signal strength to unlock. Larger value indicates that the BLE device needs to be closer to the Mac to unlock. Choose *Disable* to disable unlocking.
 Lock RSSI | Bluetooth signal strength to lock. Smaller value indicates that the BLE device needs to be farther away from the Mac to lock. Choose *Disable* to disable locking.
 Delay to Lock | Duration of time before it locks the Mac when it detects that the BLE device is away. If the BLE device comes closer within that time, no lock will occur.
 No-Signal Timeout | Time between last signal reception and locking. If you experience frequent "Signal is lost" locking, increase this value.
-Wake on Proximity | Wakes up the display from sleep when the BLE device approaches while locking.
+Wake on Proximity | Wakes the display when your devices approach. While a safe zone pauses auto-lock and **Keep display awake** is off, the display stays asleep.
 Wake without Unlocking | BLEUnlock will not unlock the Mac when the display wakes up from sleep, whether automatically via "Wake on Proximity" or manually. This allows for compatibility with the macOS built-in unlock with Apple Watch feature (which can operate immediately after BLEUnlock wakes the screen), or if you just prefer the lock screen to appear more quickly but don't want it to auto-unlock.
 Pause "Now Playing" while Locked | On lock/unlock, BLEUnlock pauses/unpauses playback of music or video (including Apple Music, QuickTime Player and Spotify) that is controlled by *Now Playing* widget or the ⏯ key on the keyboard.
 Use Screensaver to Lock | If this option is set, BLEUnlock launches screensaver instead of locking. For this option to work properly, you need to set *Require password **immediately** after sleep or screen saver begins* option in *Security & Privacy* preference pane.
