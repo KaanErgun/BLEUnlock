@@ -24,6 +24,33 @@ func testStore() throws {
     check(try SafeZoneStore.load(from: prefs) == nil, "Absent key")
     check(prefs.object(forKey: key) == nil, "No implicit zone")
 
+    for lock in [false, true] {
+        let legacy: [String: Any] = ["latitude": 0, "longitude": 0, "accuracy": 25, "radius": 200, "lockInside": lock]
+        let original = try JSONSerialization.data(withJSONObject: legacy)
+        prefs.set(original, forKey: key)
+        let expected = SafeZone(latitude: 0, longitude: 0, accuracy: 25, lockInside: lock)
+        check(try SafeZoneStore.load(from: prefs) == expected && !expected.keepUnlocked,
+              "Original v1 records never opt into keeping a session unlocked")
+        check(prefs.data(forKey: key) == original, "Reading old settings never rewrites them")
+
+        for invalid in [NSNull(), "true", 1, 0, [], [:]] as [Any] {
+            var damaged = legacy
+            damaged["keepUnlocked"] = invalid
+            let record = try JSONSerialization.data(withJSONObject: damaged)
+            prefs.set(record, forKey: key)
+            expectFailure({ _ = try SafeZoneStore.load(from: prefs) }, "Malformed opt-in accepted")
+            check(prefs.data(forKey: key) == record, "Invalid opt-in was silently rewritten")
+        }
+    }
+    let automatic = SafeZone(latitude: 0, longitude: 0, accuracy: 25, keepUnlocked: true)
+    try SafeZoneStore.save(automatic, to: prefs)
+    check(try SafeZoneStore.load(from: prefs) == automatic, "An explicit opt-in survives relaunch")
+    let conflict = SafeZone(latitude: 0, longitude: 0, accuracy: 25, lockInside: true, keepUnlocked: true)
+    expectFailure({ try SafeZoneStore.save(conflict, to: prefs) }, "Conflicting settings saved")
+    check(try SafeZoneStore.load(from: prefs) == automatic, "Invalid save must not overwrite a valid zone")
+    prefs.set(try JSONEncoder().encode(conflict), forKey: key)
+    expectFailure({ _ = try SafeZoneStore.load(from: prefs) }, "Conflicting settings accepted on read")
+
     let zone = SafeZone(latitude: -12.5, longitude: 15.25, accuracy: 24.7)
     try SafeZoneStore.save(zone, to: prefs)
     check(try SafeZoneStore.load(from: prefs) == zone, "Initial round trip")

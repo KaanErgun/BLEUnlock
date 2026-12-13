@@ -98,7 +98,13 @@
 "zone_unavailable" = "Det gick inte att hitta din aktuella plats. Försök igen.";
 "zone_timeout" = "Det tog för lång tid att hitta din plats. Kontrollera Platstjänster för BLEUnlock i Systeminställningar och försök igen.";
 "zone_precise" = "Välj en radie som är minst lika stor som noggrannheten eller mät igen.";
-"zone_help" = "När detta är avstängt pausas automatisk låsning bara när det är bekräftat att datorn är i zonen. Manuell låsning och reglerna för upplåsning ändras inte.";
+"zone_help" = "När det här är avstängt pausar BLEUnlock automatisk låsning bara när det är bekräftat att datorn är i zonen.";
+"zone_keep" = "Håll datorn upplåst";
+"zone_keep_confirm" = "Vill du hålla datorn upplåst i den här zonen?";
+"zone_keep_active" = "Håll upplåst är på";
+"zone_keep_off" = "Låt detta vara avstängt för att behålla dina vanliga skärm- och upplåsningsinställningar.";
+"zone_keep_warning" = "Skärmen förblir tänd och drar mer batteri. Om automatisk upplåsning tillåts försöker BLEUnlock låsa upp datorn utan en Bluetooth-enhet i närheten, även efter manuell låsning. Andra kan få åtkomst.";
+"zone_keep_blocked" = "Automatisk upplåsning är avstängd eller ”Väck utan att låsa upp” är på. Med dessa inställningar låser BLEUnlock inte upp datorn.";
 "zone_privacy" = "Zonen sparas på denna Mac. BLEUnlock sparar ingen platshistorik.";
 "zone_warning" = "Om enheterna redan är borta kan de vanliga låsreglerna låsa datorn direkt.";
 "zone_invalid" = "Det gick inte att läsa den sparade zonen. Ställ in den igen.";

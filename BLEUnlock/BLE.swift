@@ -173,7 +173,7 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     var presence: Bool { state == .near }
     private var monitors: [UUID: DeviceMonitor] = [:]
     private var suspended = false
-    private var lastDecision: ProximityState = .unknown
+    private(set) var lastDecision: ProximityState = .unknown
     var lockRSSI = DeviceThresholds.defaults.lock {
         didSet {
             guard oldValue != lockRSSI else { return }

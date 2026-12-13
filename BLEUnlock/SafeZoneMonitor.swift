@@ -136,6 +136,26 @@ final class SafeZoneMonitor {
     }
 
     var suppressesLock: Bool { SafeZonePolicy.suppressesLock(zone: zone, status: status) }
+    var keepsUnlocked: Bool { SafeZonePolicy.keepsUnlocked(zone: zone, status: status) }
+
+    var canUnlockHere: Bool {
+        guard keepsUnlocked, let sample = location else { return false }
+        // Opening a locked session requires newer evidence than postponing a lock.
+        return (0...10).contains(now().timeIntervalSince(sample.timestamp))
+    }
+
+    func refreshForUnlock() {
+        guard tracking, zone?.keepUnlocked == true, requestTimer == nil, capture == nil else { return }
+        request(mayPrompt: false)
+    }
+
+    var keepAwakeSeconds: TimeInterval {
+        guard keepsUnlocked, let sample = location else { return 0 }
+        let timestamp = sample.timestamp.timeIntervalSince1970
+        let instant = now().timeIntervalSince1970
+        guard SafeZonePolicy.fresh(timestamp: timestamp, now: instant) else { return 0 }
+        return SafeZonePolicy.maxAge - (instant - timestamp)
+    }
 
     func resume() {
         guard suspended else { return }

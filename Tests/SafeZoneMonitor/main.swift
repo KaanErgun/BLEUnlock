@@ -358,4 +358,113 @@ try withMonitor(zone, requestTimeout: shortTimeout) { monitor, source, _ in
     check(monitor.suppressesLock && monitor.status == .inside, "Successful silent refresh cancels the deadline")
 }
 
+let automatic = SafeZone(latitude: 0, longitude: 0, accuracy: 10, keepUnlocked: true)
+func checkNoAccess(_ monitor: SafeZoneMonitor, _ reason: String) {
+    check(!monitor.keepsUnlocked && !monitor.canUnlockHere && monitor.keepAwakeSeconds == 0, reason)
+}
+
+for initial in [nil, zone, lockInside] as [SafeZone?] {
+    try withMonitor(initial) { monitor, source, _ in
+        source.received?(source.fix())
+        let requests = source.requests
+        monitor.refreshForUnlock()
+        check(source.requests == requests, "Do not request a location to unlock without explicit opt-in")
+        checkNoAccess(monitor, "Default and lock-inside settings cannot grant access")
+        if initial == zone {
+            check(monitor.suppressesLock, "The original lock exception remains independent of session access")
+        }
+    }
+}
+
+try withMonitor(automatic) { monitor, source, _ in
+    checkNoAccess(monitor, "The saved setting alone is not proof of proximity")
+    monitor.refreshForUnlock()
+    check(source.requests == [false], "Reuse an outstanding startup request without prompting")
+    source.received?(source.fix())
+    check(monitor.keepsUnlocked && monitor.suppressesLock && monitor.canUnlockHere, "Fresh evidence at center")
+    check(monitor.keepAwakeSeconds == 120, "Never extend sleep prevention beyond the sample lifetime")
+    source.now.addTimeInterval(10)
+    check(monitor.canUnlockHere && monitor.keepAwakeSeconds == 110, "Ten-second unlock boundary is inclusive")
+    source.now.addTimeInterval(0.25)
+    check(!monitor.canUnlockHere && monitor.keepsUnlocked && monitor.keepAwakeSeconds == 109.75,
+          "Keeping a session awake does not grant permission to open it")
+    monitor.refreshForUnlock()
+    monitor.refreshForUnlock()
+    check(source.requests == [false, false], "Repeated lock events share one silent request")
+    source.now.addTimeInterval(2)
+    source.received?(source.fix(age: 11))
+    check(monitor.keepsUnlocked && !monitor.canUnlockHere, "A cached reply cannot authorize opening a session")
+    monitor.refreshForUnlock()
+    source.received?(source.fix())
+    check(monitor.canUnlockHere && monitor.keepAwakeSeconds == 120, "Fresh evidence restores access")
+    source.now.addTimeInterval(119.75)
+    check(monitor.keepAwakeSeconds == 0.25 && !monitor.canUnlockHere, "Fractional remaining time is never rounded up")
+    source.now.addTimeInterval(0.25)
+    checkNoAccess(monitor, "A stale sample must not keep the system awake even before timer delivery")
+    source.received?(source.fix())
+    source.now.addTimeInterval(-1)
+    checkNoAccess(monitor, "Backward clock adjustments invalidate a now-future fix")
+}
+
+try withMonitor(automatic) { monitor, source, _ in
+    let invalid: [CLLocation?] = [nil, source.fix(accuracy: -1), source.fix(accuracy: .nan),
+                                  source.fix(latitude: 91), source.fix(age: -1), source.fix(age: 120),
+                                  source.fix(longitude: 0.002, accuracy: 40), source.fix(longitude: 0.01)]
+    for fix in invalid {
+        source.received?(source.fix())
+        check(monitor.canUnlockHere, "Fresh evidence before invalidation")
+        source.received?(fix)
+        checkNoAccess(monitor, "Outside, uncertain, expired, or malformed evidence revokes access")
+    }
+    let requests = source.requests
+    monitor.refreshForUnlock()
+    monitor.refreshForUnlock()
+    check(source.requests == requests + [false], "Even outside the zone, one silent fix can confirm reentry")
+    source.received?(source.fix())
+    check(monitor.canUnlockHere, "A new fix confirms reentry")
+    let old = source.fix()
+    source.now.addTimeInterval(1)
+    source.authorize(false)
+    checkNoAccess(monitor, "Revocation takes effect immediately")
+    monitor.refreshForUnlock()
+    check(!source.requests.contains(true), "A lock event must not prompt for permission")
+    source.received?(source.fix())
+    checkNoAccess(monitor, "Ignore fixes while unauthorized")
+    source.authorize(true)
+    source.received?(old)
+    checkNoAccess(monitor, "Reject pre-revocation evidence")
+    source.received?(source.fix())
+    check(monitor.canUnlockHere, "Authorization and a new fix restore access")
+
+    let beforeSleep = source.fix()
+    monitor.suspend()
+    checkNoAccess(monitor, "System sleep cancels all zone privileges")
+    let beforeResume = source.requests
+    monitor.refreshForUnlock()
+    check(beforeResume == source.requests, "No silent request during system sleep")
+    source.now.addTimeInterval(2)
+    monitor.resume()
+    checkNoAccess(monitor, "Wake must not reuse a previous measurement")
+    source.received?(beforeSleep)
+    checkNoAccess(monitor, "Even a two-second-old sample from before sleep is invalid")
+    source.received?(source.fix())
+    check(monitor.canUnlockHere, "A post-wake sample restores access")
+    try monitor.save(zone)
+    checkNoAccess(monitor, "Removing opt-in revokes access immediately")
+}
+
+try withMonitor(automatic, requestTimeout: shortTimeout) { monitor, source, _ in
+    source.received?(source.fix())
+    var results: [ZoneStatus] = []
+    monitor.useCurrentLocation { _, status in results.append(status) }
+    monitor.refreshForUnlock()
+    check(source.requests == [false, true], "An unlock refresh must not preempt editor capture")
+    source.received?(source.fix())
+    check(results == [.inside] && monitor.canUnlockHere, "Editor capture completes once")
+    monitor.refreshForUnlock()
+    passRequestDeadline()
+    check(monitor.status == .timedOut, "An unanswered unlock refresh also has a deadline")
+    checkNoAccess(monitor, "Timeout revokes the earlier fix even if its age is within bounds")
+}
+
 print("SafeZoneMonitor: \(checks) checks passed (synthetic location source)")

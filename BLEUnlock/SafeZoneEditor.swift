@@ -31,7 +31,7 @@ extension SafeZoneMonitor {
         if zone?.lockInside == true { return t("zone_normal") }
         switch status {
         case .unconfigured: return t("zone_setup")
-        case .inside: return t("zone_paused")
+        case .inside: return keepsUnlocked ? t("zone_keep_active") : t("zone_paused")
         case .outside: return t("zone_outside")
         case .checking: return t("zone_checking")
         case .denied, .timedOut, .invalid, .unavailable, .uncertain: return t("zone_uncertain")
@@ -44,7 +44,12 @@ private final class ZoneEditorModel: NSObject, ObservableObject, NSWindowDelegat
     unowned let app: AppDelegate
     @Published var center: SafeZone?
     @Published var radius: Double
-    @Published var lockInside: Bool
+    @Published var lockInside: Bool {
+        didSet {
+            if lockInside { keepUnlocked = false }
+        }
+    }
+    @Published var keepUnlocked: Bool
     @Published var locating = false
     @Published var errorMessage: String?
     var monitor: SafeZoneMonitor { app.safeZone }
@@ -54,13 +59,22 @@ private final class ZoneEditorModel: NSObject, ObservableObject, NSWindowDelegat
         center = app.safeZone.zone
         radius = app.safeZone.zone?.radius ?? 200
         lockInside = app.safeZone.zone?.lockInside ?? false
+        keepUnlocked = app.safeZone.zone?.keepUnlocked ?? false
         super.init()
     }
 
     var draft: SafeZone? {
         guard let center = center else { return nil }
         return SafeZone(latitude: center.latitude, longitude: center.longitude, accuracy: center.accuracy,
-                        radius: radius, lockInside: lockInside)
+                        radius: radius, lockInside: lockInside, keepUnlocked: !lockInside && keepUnlocked)
+    }
+
+    var keepWarning: String {
+        let warning = t("zone_keep_warning")
+        if app.ble.unlockRSSI == app.ble.UNLOCK_DISABLED || app.prefs.bool(forKey: "wakeWithoutUnlocking") {
+            return t("zone_keep_blocked") + "\n\n" + warning
+        }
+        return warning
     }
 
     var message: String? {
@@ -116,7 +130,35 @@ private final class ZoneEditorModel: NSObject, ObservableObject, NSWindowDelegat
 private struct SafeZoneEditor: View {
     @ObservedObject var model: ZoneEditorModel
     @State private var confirmRemoval = false
+    @State private var confirmKeepUnlocked = false
     private var monitor: SafeZoneMonitor { model.monitor }
+
+    private var keepUnlockedOption: some View {
+        let choice = Binding(get: { model.keepUnlocked }, set: { requested in
+            if requested { confirmKeepUnlocked = true }
+            else { model.keepUnlocked = false }
+        })
+        return VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: choice) {
+                Text(t("zone_keep")).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .accessibilityLabel(t("zone_keep"))
+            .alert(t("zone_keep_confirm"), isPresented: $confirmKeepUnlocked) {
+                Button(t("cancel"), role: .cancel) {}
+                Button(t("zone_keep"), role: .destructive) { model.keepUnlocked = true }
+            } message: { Text(model.keepWarning) }
+            if model.keepUnlocked {
+                Label {
+                    Text(model.keepWarning).fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+                }
+            } else {
+                Text(t("zone_keep_off")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -166,6 +208,10 @@ private struct SafeZoneEditor: View {
                     Text(t("zone_lock")).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                 }.toggleStyle(.switch).accessibilityLabel(t("zone_lock"))
                 Text(t("zone_help")).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                if !model.lockInside {
+                    Divider()
+                    keepUnlockedOption
+                }
             }
             .padding(16)
             .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))

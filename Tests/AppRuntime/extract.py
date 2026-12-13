@@ -15,6 +15,8 @@ app_methods = [
     "toggleWakeOnProximity", "toggleWakeWithoutUnlocking", "setUnlockRSSI",
     "lockNow", "checkAccessibility", "onLock", "setLockRSSI",
     "safeZoneChanged", "handleDeparture", "performAutomaticLock",
+    "resolveDeferredDeparture", "attemptZoneUnlock", "zoneUnlockAllowed",
+    "sessionResigned", "sessionActivated",
 ]
 configurations = {
     "AppRuntime": ("AppDelegate.swift", app_methods),

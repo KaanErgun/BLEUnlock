@@ -98,7 +98,13 @@
 "zone_unavailable" = "Fant ikke posisjonen din. Prøv igjen.";
 "zone_timeout" = "Det tok for lang tid å finne posisjonen din. Sjekk Stedstjenester for BLEUnlock i Systeminnstillinger og prøv igjen.";
 "zone_precise" = "Velg en radius som er minst like stor som nøyaktigheten, eller mål på nytt.";
-"zone_help" = "Når dette valget er av, settes automatisk låsing på pause bare når det er bekreftet at Macen er i sonen. Manuell låsing og reglene for opplåsing er uendret.";
+"zone_help" = "Når dette er av, setter BLEUnlock automatisk låsing på pause bare når det er bekreftet at Macen er i sonen.";
+"zone_keep" = "Hold Macen ulåst";
+"zone_keep_confirm" = "Vil du holde Macen ulåst i denne sonen?";
+"zone_keep_active" = "Hold ulåst er på";
+"zone_keep_off" = "La dette være av for å beholde de vanlige skjerm- og opplåsingsinnstillingene.";
+"zone_keep_warning" = "Skjermen forblir på og bruker mer batteri. Hvis automatisk opplåsing er tillatt, prøver BLEUnlock å låse opp Macen uten en Bluetooth-enhet i nærheten, også etter manuell låsing. Andre kan få tilgang.";
+"zone_keep_blocked" = "Automatisk opplåsing er av, eller «Vekk uten å låse opp» er på. Med disse innstillingene låser ikke BLEUnlock opp Macen.";
 "zone_privacy" = "Sonen lagres på denne Macen. BLEUnlock lagrer ingen posisjonshistorikk.";
 "zone_warning" = "Hvis enhetene dine allerede er borte, kan de vanlige låsereglene låse Macen med en gang.";
 "zone_invalid" = "Kunne ikke lese den lagrede sonen. Konfigurer den på nytt.";

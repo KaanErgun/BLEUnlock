@@ -86,10 +86,11 @@ easy to read. Each device can appear once.
 
 **Status** shows the rule result and each device's signal. The lock delay and timeout
 are shared settings, with a separate timer for each device. A weak signal starts that device's lock delay.
-A missing signal counts as away after its timeout. A pending result cannot unlock the Mac.
+A missing signal counts as away after its timeout. A pending result cannot trigger a Bluetooth unlock.
 When the rule becomes false, normal auto-lock settings apply. When it becomes true,
-normal wake and unlock settings apply. **Lock Screen Now** still requires the rule
-to become false and then true before it can unlock automatically.
+normal wake and unlock settings apply. After **Lock Screen Now**, Bluetooth unlock
+requires the rule to become false and then true. **Keep Mac unlocked** in a safe
+zone can unlock independently of this rule.
 
 To return to a single device, remove the extra devices and empty groups, then save.
 **Cancel** discards edits. If a saved rule cannot be read, open the editor and save a
@@ -126,15 +127,36 @@ least two minutes old or an uncertain boundary restores normal locking.
 
 If your devices are still away, leaving the zone, removing it or turning on
 **Auto-lock inside this zone** can lock the Mac immediately. Bringing the required
-devices back cancels a pending lock. **Lock Screen Now** always works. Entering the
-zone never unlocks the Mac. To stop checking location, remove the zone or turn on
-**Auto-lock inside this zone**.
+devices back cancels a pending lock. Removing the zone or turning on **Auto-lock
+inside this zone** stops location checks and clears **Keep Mac unlocked**.
+
+#### Keep Mac unlocked
+
+This separate option is off by default, including for zones saved before the
+option was added. To enable it, leave **Auto-lock inside this zone** off, turn on
+**Keep Mac unlocked**, confirm the warning and click **Save**.
+
+**Anyone nearby could use your Mac.** An inaccurate location estimate can put
+the Mac inside the zone by mistake. BLEUnlock may unlock it again even after
+**Lock Screen Now**. Disable auto-unlock before leaving the Mac unattended.
+
+- While the Mac is confirmed inside, BLEUnlock requests a time-limited
+  `PreventUserIdleDisplaySleep` assertion. Keeping the screen on uses more battery.
+- A password unlock based on location requires an inside reading no more than
+  10 seconds old. No nearby Bluetooth device is required. **Unlock RSSI → Disable**
+  and **Wake without Unlocking** each block automatic password entry.
+- Once BLEUnlock detects an exit, loses location permission or can no longer
+  confirm the Mac is inside, the exception ends and normal rules apply.
+
+Automatic unlocking is not guaranteed. Use this only in a single signed-in user
+session. It cannot sign you in after a restart, unlock FileVault or wake a
+sleeping Mac with the lid closed.
 
 ## Options
 
 Option | Description
 -------|---
-Lock Screen Now | It locks the screen regardless of whether the BLE device is nearby or not; it will unlock once the BLE device moves away and then moves closer again. This is useful to ensure that the screen is locked before you leave your seat.
+Lock Screen Now | Locks the screen even if your devices are nearby. In a confirmed safe zone, **Keep Mac unlocked** can unlock it again without a change in proximity.
 Unlock RSSI | Bluetooth signal strength to unlock. Larger value indicates that the BLE device needs to be closer to the Mac to unlock. Choose *Disable* to disable unlocking.
 Lock RSSI | Bluetooth signal strength to lock. Smaller value indicates that the BLE device needs to be farther away from the Mac to lock. Choose *Disable* to disable locking.
 Delay to Lock | Duration of time before it locks the Mac when it detects that the BLE device is away. If the BLE device comes closer within that time, no lock will occur.
@@ -150,10 +172,9 @@ Launch at Login | Launches BLEUnlock when you login.
 Set Minimum RSSI | Devices with RSSI below this value will not be displayed in the device scan list. Enter a whole number from -100 to -1; blank or invalid input keeps the current value.
 
 **Display sleep and system sleep are different.** Wake on Proximity requires the
-Mac to remain awake and receive BLE samples. The app does not prevent automatic
-system sleep and cannot guarantee proximity wake from full system sleep. After
-the Mac wakes by another means, Bluetooth must resume and detect the device
-before automatic unlocking can run.
+Mac to remain awake and receive BLE samples. BLEUnlock cannot guarantee wake
+from full system sleep. After the Mac wakes, a Bluetooth unlock requires fresh
+device readings. A safe-zone unlock requires a new location check.
 
 ## Security model
 

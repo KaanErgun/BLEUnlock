@@ -98,7 +98,13 @@
 "zone_unavailable" = "Der aktuelle Standort konnte nicht ermittelt werden. Versuche es erneut.";
 "zone_timeout" = "Die Standortsuche hat zu lange gedauert. Prüfe die Ortungsdienste für BLEUnlock in den Systemeinstellungen und versuche es erneut.";
 "zone_precise" = "Wähle einen Radius, der mindestens der Genauigkeit entspricht, oder miss erneut.";
-"zone_help" = "Ist diese Option aus, pausiert das automatische Sperren nur, wenn sich der Mac sicher in der Zone befindet. Manuelles Sperren und die Regeln zum Entsperren bleiben unverändert.";
+"zone_help" = "Ist dies ausgeschaltet, pausiert BLEUnlock das automatische Sperren nur, solange sich der Mac nachweislich in der Zone befindet.";
+"zone_keep" = "Mac entsperrt lassen";
+"zone_keep_confirm" = "Mac in dieser Zone entsperrt lassen?";
+"zone_keep_active" = "„Entsperrt lassen“ aktiv";
+"zone_keep_off" = "Ist dies ausgeschaltet, gelten die üblichen Display- und Entsperreinstellungen.";
+"zone_keep_warning" = "Das Display bleibt an und verbraucht mehr Strom. Ist automatisches Entsperren erlaubt, versucht BLEUnlock, den Mac auch nach manuellem Sperren ohne Bluetooth-Gerät in der Nähe zu entsperren. Andere können Zugriff erhalten.";
+"zone_keep_blocked" = "Automatisches Entsperren ist aus oder „Aufwecken ohne Entsperren“ ist aktiv. Mit diesen Einstellungen entsperrt BLEUnlock den Mac nicht.";
 "zone_privacy" = "Die Zone wird auf diesem Mac gespeichert. BLEUnlock speichert keinen Standortverlauf.";
 "zone_warning" = "Sind deine Geräte bereits außer Reichweite, können die normalen Sperrregeln diesen Mac sofort sperren.";
 "zone_invalid" = "Die gespeicherte Zone konnte nicht gelesen werden. Richte sie erneut ein.";

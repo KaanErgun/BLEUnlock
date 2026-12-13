@@ -6,6 +6,10 @@ func check(_ condition: Bool, _ message: String) {
 
 let zone = SafeZone(latitude: 0, longitude: 0, accuracy: 25)
 let enabled = SafeZone(latitude: 0, longitude: 0, accuracy: 25, lockInside: true)
+let automatic = SafeZone(latitude: 0, longitude: 0, accuracy: 25, keepUnlocked: true)
+let conflict = SafeZone(latitude: 0, longitude: 0, accuracy: 25, lockInside: true, keepUnlocked: true)
+check(!zone.keepUnlocked && !enabled.keepUnlocked, "Keeping a session unlocked requires an explicit opt-in")
+check(automatic.isValid && !conflict.isValid, "Locking inside and keeping unlocked are mutually exclusive")
 check(zone.isValid && zone.radius == 200 && !zone.lockInside, "Defaults for a new zone")
 check(enabled.isValid && enabled.lockInside, "Allow locking inside a zone")
 for latitude: Double in [-90, 90] {
@@ -72,6 +76,12 @@ for value in nonfinite + [-0.01] {
 let statuses: [ZoneStatus] = [.unconfigured, .checking, .denied, .unavailable, .timedOut,
                               .uncertain, .inside, .outside, .invalid]
 for status in statuses {
+    for inactive in [nil, zone, enabled, conflict] as [SafeZone?] {
+        check(!SafeZonePolicy.keepsUnlocked(zone: inactive, status: status), "No implicit access to a session")
+    }
+    check(!SafeZonePolicy.suppressesLock(zone: conflict, status: status), "Conflicting settings disable exceptions")
+    check(SafeZonePolicy.keepsUnlocked(zone: automatic, status: status) == (status == .inside),
+          "Only verified presence permits keeping the Mac unlocked")
     check(!SafeZonePolicy.suppressesLock(zone: nil, status: status), "No zone configured")
     check(!SafeZonePolicy.suppressesLock(zone: enabled, status: status), "User permits automatic locking")
     check(SafeZonePolicy.suppressesLock(zone: zone, status: status) == (status == .inside),

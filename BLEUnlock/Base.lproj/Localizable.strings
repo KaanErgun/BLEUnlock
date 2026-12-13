@@ -98,7 +98,13 @@
 "zone_unavailable" = "Could not get a current location. Try again.";
 "zone_timeout" = "Location timed out. Check Location Services for BLEUnlock in System Settings and try again.";
 "zone_precise" = "Choose a radius at least as large as the accuracy or try another reading.";
-"zone_help" = "When this switch is off, automatic locking pauses only while the Mac is confirmed inside. Manual locking and unlocking rules stay the same.";
+"zone_help" = "When this is off, BLEUnlock pauses automatic locking only while it can confirm your Mac is inside this zone.";
+"zone_keep" = "Keep Mac unlocked";
+"zone_keep_confirm" = "Keep Mac unlocked in this zone?";
+"zone_keep_active" = "Keep unlocked is on";
+"zone_keep_off" = "Leave this off to keep your usual display and unlock settings.";
+"zone_keep_warning" = "The display stays on and uses more battery. With auto-unlock enabled, BLEUnlock tries to unlock your Mac without a nearby Bluetooth device, even after a manual lock. Others may gain access.";
+"zone_keep_blocked" = "Auto-unlock is off or Wake without Unlocking is on. BLEUnlock won’t unlock your Mac with these settings.";
 "zone_privacy" = "The zone is stored on this Mac. BLEUnlock never saves a history of your movements.";
 "zone_warning" = "If your devices are already away, normal locking may lock this Mac immediately.";
 "zone_invalid" = "The saved zone could not be read. Set it up again.";

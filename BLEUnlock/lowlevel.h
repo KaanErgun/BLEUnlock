@@ -4,6 +4,7 @@
 #include <IOKit/IOReturn.h>
 
 void sleepDisplay(void);
+bool setZoneDisplayAwake(double seconds);
 IOReturn wakeDisplay(void);
 int SACLockScreenImmediate(void);
 

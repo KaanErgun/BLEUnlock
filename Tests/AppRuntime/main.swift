@@ -12,6 +12,12 @@ extension String.StringInterpolation {
 let lockLogger = TestLogger()
 let unlockLogger = TestLogger()
 var wakeRequests = 0
+var zoneDisplayCalls: [Double] = []
+@discardableResult
+func setZoneDisplayAwake(_ seconds: Double) -> Bool {
+    zoneDisplayCalls.append(seconds)
+    return true
+}
 func wakeDisplay() -> Int { wakeRequests += 1; return 0 }
 func checkUpdate() {}
 var postEventAccessGranted = false
@@ -36,6 +42,7 @@ final class TestBLE {
     let UNLOCK_DISABLED = 1
     let LOCK_DISABLED = -100
     var state: ProximityState = .near
+    var lastDecision: ProximityState = .unknown
     var presence: Bool {
         get { state == .near }
         set { state = newValue ? .near : .away }
@@ -52,15 +59,35 @@ final class TestBLE {
         self.thresholds = thresholds
         starts += 1
         state = .unknown
+        lastDecision = .unknown
     }
-    func suspendMonitoring() { suspensions += 1; state = .unknown }
+    func suspendMonitoring() {
+        suspensions += 1
+        state = .unknown
+        lastDecision = .unknown
+    }
     func resumeMonitoring() { resumes += 1 }
 }
 final class TestSafeZone {
     var suppressesLock = false
+    var keepAwakeSeconds = 0.0
+    var keepsUnlocked = false
+    var canUnlockHere = false
+    var changed: (() -> Void)?
+    var editorChanged: (() -> Void)?
+    var refreshes = 0
     var suspensions = 0
     var resumes = 0
-    func suspend() { suspensions += 1; suppressesLock = false }
+    func refreshForUnlock() { refreshes += 1 }
+    func suspend() {
+        suspensions += 1
+        suppressesLock = false
+        keepsUnlocked = false
+        canUnlockHere = false
+        keepAwakeSeconds = 0
+        changed?()
+        editorChanged?()
+    }
     func resume() { resumes += 1 }
 }
 final class NSMenu { var items: [NSMenuItem] = [] }
@@ -115,6 +142,13 @@ final class CGEvent {
 final class AppRuntime {
     var panelChanged: (() -> Void)?
     var pendingUnlock: Timer?
+    var zoneActive = false
+    var zoneAttempted = false
+    var pendingUsesZone = false
+    var zoneWakeRequested = false
+    var sessionInactive = false
+    var sessionActive = true
+    func isCurrentConsoleSession() -> Bool { sessionActive }
     var systemWakeTimer: Timer?
     var ruleNames: [String: String] = [:]
     var lastRSSI: Int?
@@ -146,12 +180,15 @@ final class AppRuntime {
     let safeZone = TestSafeZone()
     let prefs = TestPreferences()
     let ble = TestBLE()
+    init() {
+        safeZone.changed = { [weak self] in self?.safeZoneChanged() }
+    }
     func isScreenLocked() -> Bool {
         lockQueries += 1
         return lockAnswers.isEmpty ? defaultLocked : lockAnswers.removeFirst()
     }
     func readingsChanged() {
-        if deferredDeparture != nil { safeZoneChanged() }
+        if deferredDeparture != nil { resolveDeferredDeparture() }
         panelChanged?()
     }
     func fetchPassword(warn: Bool) -> String? {
@@ -312,6 +349,7 @@ let unlockCancellations: [(String, (AppRuntime) -> Void)] = [
     ("display sleep", { $0.onDisplaySleep() }),
     ("system sleep", { $0.onSystemSleep() }),
     ("external unlock", { $0.onUnlock() }),
+    ("session resigned", { $0.sessionResigned() }),
     ("wake only", { $0.toggleWakeWithoutUnlocking(NSMenuItem()) }),
     ("threshold changed", { app in
         let item = NSMenuItem()
@@ -377,6 +415,7 @@ let submissionBlockers: [(String, (AppRuntime) -> Void)] = [
     ("wake only", { $0.prefs.set(true, forKey: "wakeWithoutUnlocking") }),
     ("disabled", { $0.ble.unlockRSSI = $0.ble.UNLOCK_DISABLED }),
     ("already unlocked", { $0.defaultLocked = false }),
+    ("different console user", { $0.sessionActive = false }),
 ]
 for (label, change) in submissionBlockers {
     let (app, timer) = pendingApp()
@@ -447,6 +486,7 @@ func zoneApp(inside: Bool) -> AppRuntime {
 
 func depart(_ app: AppRuntime, reason: String = "away") {
     app.ble.state = .away
+    app.ble.lastDecision = .away
     app.updatePresence(presence: false, reason: reason)
 }
 
@@ -594,6 +634,290 @@ for sleeping in [true, false] {
     checkNoSubmission(app, "location-only changes")
 }
 
+// Explicit zone access is separate from the default lock exception above.
+func zoneAccessApp(_ state: ProximityState = .away) -> AppRuntime {
+    let app = zoneApp(inside: true)
+    zoneDisplayCalls = []
+    app.defaultLocked = true
+    app.manualLock = true
+    app.ble.state = state
+    app.safeZone.keepsUnlocked = true
+    app.safeZone.canUnlockHere = true
+    app.safeZone.keepAwakeSeconds = 116.75
+    return app
+}
+
+func pendingZoneAttempt(_ state: ProximityState = .away) -> (AppRuntime, Timer) {
+    let app = zoneAccessApp(state)
+    app.safeZoneChanged()
+    guard let timer = app.pendingUnlock, timer.isValid, app.pendingUsesZone else {
+        fatalError("Expected a pending zone attempt without BLE proximity")
+    }
+    return (app, timer)
+}
+
+func revokeZone(_ app: AppRuntime) {
+    app.safeZone.canUnlockHere = false
+    app.safeZone.keepsUnlocked = false
+    app.safeZone.keepAwakeSeconds = 0
+    app.safeZone.suppressesLock = false
+}
+
+do {
+    let (app, bleTimer) = pendingApp()
+    app.safeZone.suppressesLock = true
+    app.safeZoneChanged()
+    check(app.pendingUnlock === bleTimer && !app.pendingUsesZone, "Default lock exception preserves BLE access")
+    app.safeZone.keepsUnlocked = true
+    app.safeZone.keepAwakeSeconds = 120
+    app.safeZone.canUnlockHere = true
+    app.safeZoneChanged()
+    guard let zoneTimer = app.pendingUnlock else { fatalError("No replacement zone timer") }
+    check(zoneTimer !== bleTimer && !bleTimer.isValid && app.pendingUsesZone,
+          "A fresh zone fix replaces a pending BLE attempt before the credential read")
+    bleTimer.fire()
+    depart(app)
+    check(app.passwordReads == 0 && app.pendingUnlock === zoneTimer && zoneTimer.isValid,
+          "Only the independent zone authorization survives device loss")
+    zoneTimer.fire()
+    check(app.passwordReads == 1 && postedEvents.count == 4, "One submission across both sources")
+}
+
+for inside in [true, false] {
+    let (app, timer) = pendingApp()
+    app.safeZone.suppressesLock = inside
+    app.safeZoneChanged()
+    timer.fire()
+    check(app.passwordReads == 1 && postedEvents.count == 4, "Normal BLE access remains available")
+    depart(app)
+    app.ble.presence = true
+    app.updatePresence(presence: true, reason: "close")
+    check(app.pendingUnlock?.isValid == true && !app.pendingUsesZone,
+          "A genuine new BLE arrival remains eligible without explicit zone access")
+    app.cancelPendingUnlock()
+}
+
+for state in [ProximityState.away, .unknown] {
+    let (app, timer) = pendingZoneAttempt(state)
+    check(app.zoneActive && zoneDisplayCalls.last == 116.75, "Use the remaining fix lifetime for the assertion")
+    check(app.passwordReads == 0 && postedEvents.isEmpty, "Zone unlock retains the submission delay")
+    app.safeZoneChanged()
+    app.presenceUncertain()
+    depart(app, reason: "lost")
+    check(app.pendingUnlock === timer && timer.isValid && app.pendingUsesZone,
+          "Unrelated BLE loss or uncertainty cannot cancel a valid zone attempt")
+    timer.fire()
+    check(app.passwordReads == 1 && postedEvents.count == 4 && app.scripts == ["unlocked"],
+          "One zone attempt submits synthetic text and Return")
+    app.safeZoneChanged()
+    app.safeZoneChanged()
+    check(app.pendingUnlock == nil && app.passwordReads == 1, "No repeated attempts for the same locked screen")
+
+    app.defaultLocked = false
+    app.onUnlock()
+    app.defaultLocked = true
+    app.onLock()
+    check(app.pendingUnlock?.isValid == true && app.pendingUsesZone, "A new lock permits one new zone attempt")
+    app.cancelPendingUnlock()
+}
+
+do {
+    let app = zoneAccessApp()
+    app.defaultLocked = false
+    app.safeZoneChanged()
+    check(app.pendingUnlock == nil && app.passwordReads == 0, "An open desktop needs no credentials")
+    app.safeZone.keepAwakeSeconds = 90
+    app.safeZone.canUnlockHere = false
+    app.safeZoneChanged()
+    check(zoneDisplayCalls.last == 90, "An older valid fix still provides a bounded assertion")
+    app.defaultLocked = true
+    let refreshes = app.safeZone.refreshes
+    app.onLock()
+    check(app.safeZone.refreshes > refreshes && app.pendingUnlock == nil,
+          "A locked screen requires a refresh when zone evidence is too old for submission")
+    checkNoSubmission(app, "stale zone evidence")
+    app.safeZone.canUnlockHere = true
+    app.safeZone.keepAwakeSeconds = 120
+    app.safeZoneChanged()
+    check(app.pendingUsesZone && app.pendingUnlock?.isValid == true, "A verified refresh permits a new attempt")
+    revokeZone(app)
+    app.safeZoneChanged()
+    check(!app.zoneActive && zoneDisplayCalls.last == 0, "Zone exit releases sleep prevention")
+    check(app.pendingUnlock == nil && app.passwordReads == 0, "Zone exit cancels delayed submission")
+}
+
+let zoneBlockers: [(String, (AppRuntime) -> Void)] = [
+    ("permission revoked", revokeZone),
+    ("sample aged out of the unlock window", { $0.safeZone.canUnlockHere = false }),
+    ("other console session", { $0.sessionActive = false }),
+    ("invalid device rule", { $0.invalidRule = true }),
+    ("sleeping display", { $0.displaySleep = true }),
+    ("system sleep", { $0.systemSleep = true }),
+    ("external unlock", { $0.defaultLocked = false }),
+    ("wake only", { $0.prefs.set(true, forKey: "wakeWithoutUnlocking") }),
+    ("global auto-unlock disabled", { $0.ble.unlockRSSI = $0.ble.UNLOCK_DISABLED }),
+]
+for (reason, block) in zoneBlockers {
+    let (app, timer) = pendingZoneAttempt()
+    block(app)
+    timer.fire()
+    check(app.passwordReads == 0 && app.pendingUnlock == nil, "Zone recheck before Keychain: \(reason)")
+    checkNoSubmission(app, reason)
+
+    let (nested, nestedTimer) = pendingZoneAttempt()
+    nested.duringRead = block
+    nestedTimer.fire()
+    check(nested.passwordReads == 1 && nested.pendingUnlock == nil, "Zone recheck after Keychain: \(reason)")
+    checkNoSubmission(nested, reason)
+}
+
+let zoneCancellations: [(String, (AppRuntime) -> Void)] = [
+    ("lock opened by another method", { (app: AppRuntime) in app.defaultLocked = false; app.onUnlock() }),
+    ("display slept", { (app: AppRuntime) in app.onDisplaySleep() }),
+    ("system slept", { (app: AppRuntime) in app.onSystemSleep() }),
+    ("session switched", { (app: AppRuntime) in app.sessionResigned() }),
+    ("zone exited", { (app: AppRuntime) in revokeZone(app); app.safeZoneChanged() }),
+    ("wake-only mode", { (app: AppRuntime) in app.toggleWakeWithoutUnlocking(NSMenuItem()) }),
+    ("unlock switched off", { (app: AppRuntime) in
+        let item = NSMenuItem()
+        item.tag = app.ble.UNLOCK_DISABLED
+        app.setUnlockRSSI(item)
+    }),
+]
+for (reason, cancel) in zoneCancellations {
+    let (app, timer) = pendingZoneAttempt()
+    cancel(app)
+    check(!timer.isValid && app.pendingUnlock == nil, "Cancel pending zone attempt: \(reason)")
+    timer.fire()
+    check(app.passwordReads == 0, "No credential lookup after cancellation: \(reason)")
+    checkNoSubmission(app, reason)
+}
+
+do {
+    let app = zoneAccessApp()
+    app.sessionActive = false
+    app.safeZoneChanged()
+    app.onLock()
+    check(!app.zoneActive && !zoneDisplayCalls.contains { $0 > 0 }, "Never hold another user's display awake")
+    check(app.pendingUnlock == nil && app.passwordReads == 0, "No zone attempt in another session")
+    checkNoSubmission(app, "other console user")
+}
+
+do {
+    let (app, timer) = pendingZoneAttempt()
+    app.sessionResigned()
+    check(app.sessionInactive && zoneDisplayCalls.last == 0 && !timer.isValid, "Release zone access on session change")
+    check(app.ble.suspensions == 1 && app.ble.state == .unknown && app.safeZone.suspensions == 1,
+          "Discard both sources of authorization during user switching")
+    app.safeZoneChanged()
+    check(app.pendingUnlock == nil, "A location callback cannot reopen a resigned session")
+    app.sessionActivated()
+    check(!app.sessionInactive && app.ble.resumes == 1 && app.safeZone.resumes == 1,
+          "Session activation resumes both sources for the current account")
+    check(app.pendingUnlock == nil, "Session activation requires new evidence")
+    app.cancelPendingUnlock()
+}
+
+do {
+    let (app, timer) = pendingZoneAttempt()
+    app.onSystemSleep()
+    check(!timer.isValid && zoneDisplayCalls.last == 0 && !app.safeZone.keepsUnlocked,
+          "System sleep revokes pending input and sleep prevention")
+    app.onSystemWake()
+    app.systemWakeTimer?.fire()
+    app.onDisplayWake()
+    check(app.pendingUnlock == nil && app.passwordReads == 0, "Never reuse pre-sleep zone access")
+    checkNoSubmission(app, "wake without new zone evidence")
+}
+
+do {
+    let app = zoneAccessApp()
+    app.displaySleep = true
+    app.onLock()
+    app.safeZoneChanged()
+    app.onLock()
+    check(app.zoneWakeRequested && wakeRequests == 1, "Only one wake request while the display is asleep")
+    check(app.pendingUnlock == nil && app.passwordReads == 0, "Wait for display wake before zone submission")
+    app.onDisplayWake()
+    check(!app.zoneWakeRequested && app.pendingUsesZone && app.pendingUnlock?.isValid == true,
+          "Recheck zone access on display wake")
+    app.cancelPendingUnlock()
+}
+
+do {
+    // The credentials were sent through BLE, but the OS still reports a locked screen.
+    let (app, timer) = pendingApp()
+    timer.fire()
+    check(app.defaultLocked && app.passwordReads == 1 && postedEvents.count == 4,
+          "One BLE submission with no unlock notification")
+    app.ble.state = .away
+    app.safeZone.suppressesLock = true
+    app.safeZone.keepsUnlocked = true
+    app.safeZone.canUnlockHere = true
+    app.safeZone.keepAwakeSeconds = 120
+    app.safeZoneChanged()
+    app.onLock()
+    app.safeZoneChanged()
+    check(app.pendingUnlock == nil && app.passwordReads == 1 && postedEvents.count == 4,
+          "A new zone fix cannot retry a BLE submission on the same locked screen")
+}
+
+do {
+    let (app, timer) = pendingZoneAttempt()
+    app.syntheticPassword = nil
+    timer.fire()
+    app.safeZoneChanged()
+    app.onLock()
+    app.onDisplayWake()
+    check(app.passwordReads == 1 && app.pendingUnlock == nil, "No retry loop when the password is unavailable")
+    checkNoSubmission(app, "zone password unavailable")
+}
+
+for wakeOnly in [true, false] {
+    let app = zoneAccessApp()
+    if wakeOnly {
+        app.prefs.set(true, forKey: "wakeWithoutUnlocking")
+    } else {
+        app.ble.unlockRSSI = app.ble.UNLOCK_DISABLED
+    }
+    app.safeZoneChanged()
+    app.onLock()
+    app.onDisplayWake()
+    check(app.pendingUnlock == nil && app.passwordReads == 0 && app.safeZone.refreshes == 0,
+          "Respect global unlock settings before scheduling zone access")
+    checkNoSubmission(app, "global unlock settings")
+}
+
+do {
+    let app = zoneAccessApp()
+    app.defaultLocked = false
+    app.safeZoneChanged()
+    check(app.deferredDeparture == nil, "No BLE departure has occurred during zone access")
+    revokeZone(app)
+    app.safeZoneChanged()
+    app.safeZoneChanged()
+    checkLockEffects(app, ["away"], "leaving a zone when the device was already away")
+}
+
+for previous in [ProximityState.away, .near, .unknown] {
+    let app = zoneAccessApp(.unknown)
+    app.ble.lastDecision = previous
+    app.defaultLocked = false
+    app.safeZoneChanged()
+    revokeZone(app)
+    app.safeZoneChanged()
+    check((app.deferredDeparture == "away") == (previous == .away),
+          "Only a known previous departure survives uncertain BLE at zone exit")
+    checkLockEffects(app, [], "uncertain BLE on zone exit")
+    if previous == .away {
+        // BLE suppresses duplicate departure notifications after a transient unknown result.
+        app.ble.state = .away
+        app.readingsChanged()
+        app.readingsChanged()
+        checkLockEffects(app, ["away"], "reconfirmed prior departure after explicit zone access")
+    }
+}
+
 func typeSyntheticText(_ app: AppRuntime) -> Bool {
     app.displaySleep = false
     let timer = Timer(timeInterval: 1, repeats: false) { _ in }
@@ -615,6 +939,13 @@ for (answers, expectedEvents, label) in [
     check(postedEvents.count == expectedEvents, "only authorized chunks posted \(label)")
     check(postedEvents.allSatisfy { $0.key == 49 }, "no Return after unlock \(label)")
     check(app.lockQueries == answers.count, "lock queried at boundary \(label)")
+
+    let (zone, timer) = pendingZoneAttempt()
+    zone.lockAnswers = answers
+    check(!zone.fakeKeyStrokes(syntheticText, timer: timer), "Zone typing aborts \(label)")
+    check(postedEvents.count == expectedEvents && postedEvents.allSatisfy { $0.key == 49 },
+          "Zone input rechecks the locked screen \(label)")
+    zone.cancelPendingUnlock()
 }
 do {
     let app = keyApp([true, true, true])
