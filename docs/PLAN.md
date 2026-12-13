@@ -1,7 +1,7 @@
 # BLEUnlock Fork — Geliştirme Planı
 
 Ölçüm: 2026-10-19, yerel commit aed8e21, upstream 2eeb35d (1.12.2), Xcode 27.1 / macOS 27.2.
-Belge türü: keşif yol haritası. Güncel ilerleme ve kararlar yalnızca `docs/STATUS.md` içindedir;
+Belge türü: keşif yol haritası. Güncel ilerleme ve kararlar yalnızca `To-Do.md` içindedir;
 aşağıdaki kutucuklar keşif anındaki önerileri gösterir. Tarihli komut/çıktı kanıtları
 `docs/dev-log.md` içinde tutulur. Platform iddialarının doğrulama turu keşifte tamamlanmadı;
 "ölçüldü" ifadeleri devralınan keşif notlarıdır, bu çalışma tarafından bağımsız doğrulanmış
@@ -155,7 +155,7 @@ Push edilmedi (D11). Tekrar planlanmaz.
 - [ ] **wakeTimer sızıntısı** (davranış) — ne: :229'dan önce `wakeTimer?.invalidate()`; 1 s tekrar yerine 5 s aralık, en fazla 3 deneme; `onSystemSleep`, `lockNow`, `onUnlock`, `updatePresence(false)` ve wakeOnProximity kapatılınca iptal; `wakeDisplay()` IOReturn loglanır. / neden: Z7; harici ekranda sonsuz UserIsActive. / #149 #104 #147 #169 #121 / S / düşük.
 - [ ] **Başlangıç sırası + typo** (davranış, küçük) — ne: `monitorDevice()` çağrısı (:684) prefs bloğundan (:687-707) sonraya; BLE.swift:441 `model && model` → `manufacture && model`. / #76 (kısmen), #150 / S / yok. Fikir: PR #186 (Eggwardhan) / shui462115 065a625.
 - [ ] **README "Security model" ve "Diagnostics" bölümleri** — ne: yakınlık = adres sahipliği (spoof edilebilir, #90); açma = tuş vuruşu enjeksiyonu (#182 düzeltilene kadar bilinen yarış); şarjdaki Watch açar (#125); önerilen güvenli kurulum: Unlock RSSI = Disable veya "Wake without Unlocking" + Touch ID/Watch. ts1'in #90/#125'te iki kez söz verip yazmadığı bölüm. / #90 #125 #113 #182 / S / yok.
-- [ ] **Belgeler** — ne: `docs/STATUS.md` (tek yaşayan durum belgesi), `docs/dev-log.md` (Türkçe, kronolojik ölçüm günlüğü), proje `AGENTS.md`'ye kalıcı tuzaklar (activation policy hack'i, Keychain ACL–imza bağı, tag paritesi, appleDeviceNames üretilmiş dosya, UN için `open` ile başlatma). / S / yok.
+- [ ] **Belgeler** — ne: `To-Do.md` (tek yaşayan durum belgesi), `docs/dev-log.md` (Türkçe, kronolojik ölçüm günlüğü), proje `AGENTS.md`'ye kalıcı tuzaklar (activation policy hack'i, Keychain ACL–imza bağı, tag paritesi, appleDeviceNames üretilmiş dosya, UN için `open` ile başlatma). / S / yok.
 - [ ] **Karar kapısı (kod yok)** — D1 bundle id, D2 target 13, D13 tag biçimi, D14 Debug imza kimliği F2 cihaz testlerinden ÖNCE karara bağlanır (uygulama F6). Gerekçe: TCC/Keychain grant'leri imzaya bağlı; aksi halde her cihaz testi iki kez yapılır. D14 için ara çözüm: ad-hoc Debug'da her build'de Accessibility yeniden verilir (bilinen maliyet, dev-log'a yazılır).
 
 **Kabul kriterleri.** check.sh: build + ≥12 assert'li test koşusu + l10n parite, exit 0, < 60 s. `grep -c 'print(' BLEUnlock/*.swift` == 0. Parola/MAC/UUID loglanmıyor (grep kanıtı). Davranış değişikliği olan maddeler ayrı commit ve dev-log'da "önce/sonra" ölçümü ile.

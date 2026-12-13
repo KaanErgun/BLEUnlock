@@ -3,7 +3,7 @@
 macOS menü çubuğunda BLE yakınlığıyla kilitleme/açma uygulaması; `ts1/BLEUnlock`
 MIT fork'u. Kişisel çalışma, remote sahibi `github.com/KaanErgun/BLEUnlock`.
 
-- Tek yaşayan durum belgesi: `docs/STATUS.md`. Keşif yol haritası: `docs/PLAN.md`.
+- Tek yaşayan durum belgesi: `To-Do.md`. Keşif yol haritası: `docs/PLAN.md`.
   Tarihli komut/çıktı kanıtları: `docs/dev-log.md`.
 - Gate: `./scripts/check.sh`; unsigned Debug derlemesi, yerelleştirme paritesi,
   headless Swift kontrolleri ve kaynak korumaları. Donanım/GUI doğrulaması ayrı tutulur.
@@ -34,4 +34,4 @@ MIT fork'u. Kişisel çalışma, remote sahibi `github.com/KaanErgun/BLEUnlock`.
 - Tag biçimi global kurala göre annotated `vX.Y.Z` olur. İlk prefiksli sürümden önce
   güncelleme kontrolü `v` toleransını desteklemelidir.
 - Keşif belgesi doğrulanmış platform sözleşmesi değildir; kod, SDK ve güncel test
-  kanıtı önce gelir. Karar bekleyen kimlik/dağıtım işleri `docs/STATUS.md` içindedir.
+  kanıtı önce gelir. Karar bekleyen kimlik/dağıtım işleri `To-Do.md` içindedir.

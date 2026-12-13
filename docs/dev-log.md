@@ -1,6 +1,6 @@
 # Geliştirme ölçüm günlüğü
 
-Bu dosya tarihli kanıt arşividir; güncel durum yalnız `STATUS.md` içindedir.
+Bu dosya tarihli kanıt arşividir; güncel durum yalnız `../To-Do.md` içindedir.
 
 ## 2026-10-19 — Faz 1
 
@@ -299,3 +299,76 @@ Bilgisayar aracının uygulama AX çağrısı `timeoutReached`, ekran görüntü
 `SCStreamErrorDomain -3811` verdi; ekran görüntüsü elde edilmedi. İzin arayüzünün
 AX durumu, çalışan paket/imza, TCC sonucu ve gerçek açma bildirimi ayrı doğrulandı.
 Tam donanım/oturum matrisi ve Faz 2 yarış koşulu düzeltmeleri bu onarıma dahil değildir.
+
+## 2026-10-29 — çalışan sürüm ve yapılacaklar doğrulaması
+
+Repo HEAD `620c419`; uygulama kodu `3b274a4`. Çalışma ağacındaki önceki belge
+değişiklikleri korundu. `To-Do.md` güncellendi; yeni faz uygulamasına başlanmadı.
+
+- Salt okunur süreç incelemesi: PID 1562, başlangıç 20 Ekim 2026;
+  yürütülebilir dosya `/Applications/BLEUnlock.app/Contents/MacOS/BLEUnlock`.
+- Kurulu sürüm `1.12.2 (796)`, bundle ID `jp.sone.BLEUnlock`, Developer ID
+  Application: Kaan ERGUN (`NG4TFJYB52`), Intel ve Apple Silicon evrensel paket.
+  `codesign --verify --deep --strict --verbose=2` çıkış 0, `valid on disk` ve
+  `satisfies its Designated Requirement`.
+- Kurulu paket ile `build/local-install/Build/Products/Release/BLEUnlock.app`
+  altındaki 28 dosyanın SHA-256 manifesti eşit. Ana binary SHA-256:
+  `6b7f9b0ae87a75e8d864b76c4d984d73a34925e3292e0c98b3279ac55b20543f`.
+  Önceki kurulum kanıtıyla da aynı; yeniden kurulum gerekmedi.
+- `git diff --name-only 3b274a4 -- BLEUnlock BLEUnlock.xcodeproj Launcher Tests scripts`
+  boş çıktı: mevcut kaynaklarda kurulu sürümden sonra değişiklik yok.
+- `./scripts/check.sh` çıkış 0: unsigned Debug build, 8 locale / 38 anahtar /
+  4 AboutBox anahtarı; dört test paketi, toplam 364 kontrol (108 AppRuntime,
+  28 BLESampling, 28 RSSI, 200 Unlock); kaynak korumaları geçti.
+  Kanıt: `build/evidence/status-2026-10-29/check.log`. Xcode ortam/provisioning,
+  birden fazla destination ve build phase uyarıları verdi; gate başarısız olmadı.
+- Eski `/private/tmp/BLEUnlock-upstream-pr` klasörü yok; `git worktree list`
+  kaydı prunable. Katkı dalı ve `5447451`, `7cfd984` commitleri hâlâ mevcut.
+  Listede geçici çalışma kopyasının hazır olduğu ifadesi düzeltildi.
+
+Uygulama, tercihler ve izinler değiştirilmedi; çalışan süreç yeniden başlatılmadı.
+Bu turda GUI, gerçek kilitleme/açma ve login item çevrimi çalıştırılmadı. Headless
+testlerin platform yan etkileri taklittir; güncel TCC veya donanım kabul testi
+yerine geçmez. Belge değişiklikleri commit edilmedi, push yapılmadı.
+
+## 2026-10-29 — yaklaşınca açılmama / gecikme teşhisi
+
+HEAD `620c419`, kurulu kod `3b274a4`, PID 1562. Kullanıcı yaklaşınca açılmama veya
+gecikme bildirdi. Uygulama ve güç kayıtları salt okunur incelendi.
+
+- Mevcut tercihler: `unlockRSSI=-60`, `lockRSSI=-70`, `lockDelay=2`,
+  `wakeOnProximity=true`, `wakeWithoutUnlocking=false`.
+- 12:17:28.640 `presence=false reason=away`, ardından kilit isteği;
+  12:17:28.791 kilit bildirimi, 12:17:33.864 ekran uykusu.
+- 12:17:40 ve 12:18:13 `read_timeout`; arada bağlantı kuruldu ve yeniden
+  bağlantı istekleri görüldü. Bu kesintilerin radyo/cihaz kök nedeni belirlenmedi;
+  geçmiş debug RSSI örnekleri bulunmadığından dönüş anı geriye dönük ölçülemedi.
+- 12:18:56 uygulamaya sistem uykusu bildirimi. `pmset`: 12:19:01 pilde
+  `Idle Sleep`, 12:19:08 kısa `DarkWake`, 12:19:13 `Maintenance Sleep`.
+  12:19:34 gerçek uyanma nedeni `pwrbtn ... /UserActivity Assertion`.
+- 12:19:34.598 ekran uyanışında `unlock_skipped reason=absent`.
+  12:19:35.446 kilit açılma bildirimi; 12:19:35.589 ilk yakınlık `rssi=-53`.
+  12:19:35.823 açma denemesi planlandı; 12:19:36.324 `not_locked` ile atlandı.
+  Bu olayda uygulama parola göndermedi; kilit yakınlık algısından önce açıldı.
+- 40 saniyelik canlı akış çıkış 0: 20 RSSI okuması, -59 ile -51 dBm,
+  yaklaşık 2 saniye aralık. Bu ölçümde tüm örnekler -60 açma eşiğini karşıladı.
+- Güç tercihlerinde pil için `sleep=1`, adaptör için `sleep=0` ölçüldü.
+  Kaynakta `wakeDisplay()` yalnız ekranı uyandırma isteği yapıyor; otomatik
+  sistem uykusunu önleyen assertion yok. Sistem uyurken `startWakeAttempts`
+  ve `tryUnlockScreen` kapıları kapalı.
+
+Sonuç: incelenen olayda tam sistem uykusu yakınlıkla uyanmayı engelleyen doğrulanmış
+bir koşuldur. Bu, uyku öncesi bağlantı kesintilerinin veya tüm gecikmelerin nedeninin
+çözüldüğü anlamına gelmez. README ekran uykusu / sistem uykusu sınırını açıklıyor.
+
+Olası değişiklik: kullanıcı seçimiyle, yakınlıkla uyandırma açıkken otomatik idle
+uykusunu engellemek; ekran uykusunu serbest bırakmak. Apple'ın
+`kIOPMAssertionTypePreventUserIdleSystemSleep` sözleşmesi kapak kapatma, menüden
+uyku ve düşük pil uykusunu engellemez:
+https://developer.apple.com/documentation/iokit/kiopmassertiontypepreventuseridlesystemsleep
+Pilde ek tüketim nedeniyle bu davranış henüz uygulanmadı; kullanıcı kararı gerekiyor.
+
+Kanıtlar: `build/evidence/trigger-2026-10-29/incident.log`, `power.log`, `live.log`.
+Uygulama kodu/ayar/izin/güç politikası değiştirilmedi. Gerçek yeni kilit/açma çevrimi
+yapılmadı. Yalnız belgeler değiştiği için build ve test tekrarlanmadı;
+`git diff --check` çıkış 0.

@@ -80,6 +80,12 @@ Passive Mode | By default it actively tries to connect to the BLE device and rea
 Launch at Login | Launches BLEUnlock when you login.
 Set Minimum RSSI | Devices with RSSI below this value will not be displayed in the device scan list. Enter a whole number from -100 to -1; blank or invalid input keeps the current value.
 
+**Display sleep and system sleep are different.** Wake on Proximity requires the
+Mac to remain awake and receive BLE samples. The app does not prevent automatic
+system sleep and cannot guarantee proximity wake from full system sleep. After
+the Mac wakes by another means, Bluetooth must resume and detect the device
+before automatic unlocking can run.
+
 ## Security model
 
 BLE signal strength is a convenience signal, not proof of identity or distance.

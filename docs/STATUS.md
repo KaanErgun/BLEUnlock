@@ -1,7 +1,10 @@
-# Durum
+# Durum — 2026-10-19 tarihli kayıt
+
+Bu belge tarihsel bir durum kaydıdır. Güncel ve tek yaşayan iş takibi
+[To-Do.md](../To-Do.md) içindedir; bu belge artık güncellenmez.
 
 Ölçüm: 2026-10-19, kod commit'i `3b274a4` (master), Xcode 27.1 / macOS 27.2.
-Bu dosya tek yaşayan durum belgesidir. Ayrıntılı ölçüm kanıtları: [dev-log](dev-log.md).
+Ayrıntılı ölçüm kanıtları: [dev-log](dev-log.md).
 Keşif ve sonraki fazların önerileri: [PLAN](PLAN.md).
 
 ## Faz 1 — uygulama ve yerel doğrulama tamamlandı
