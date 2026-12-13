@@ -1,5 +1,8 @@
 # BLEUnlock Fork — Geliştirme Planı
 
+Önce [13 Aralık incelemesi ve önerilen düzeltme sırasını](#inceleme-20261213)
+oku. Uygulama öncesindeki kapsam kararları [To-Do.md](../To-Do.md) içindedir.
+
 Ölçüm: 2026-10-19, yerel commit aed8e21, upstream 2eeb35d (1.12.2), Xcode 27.1 / macOS 27.2.
 Belge türü: keşif yol haritası. Güncel ilerleme ve kararlar yalnızca `To-Do.md` içindedir;
 aşağıdaki kutucuklar keşif anındaki önerileri gösterir. Tarihli komut/çıktı kanıtları
@@ -112,7 +115,179 @@ Yerel imzalı kurulumda mevcut güvenlik düzeltmeleri korunur.
    Fiziksel denemede iki cihazı ayrı ayrı uzaklaştırıp kuralı ve kilit çevrimini gözlemle.
    Üst proje katkısı çoklu cihaz dalından ayrılır. Konum işlevine bağımlılığı yoktur.
 
-## 1. Özet
+<a id="inceleme-20261213"></a>
+## 13 Aralık 2026 incelemesi ve düzeltme sırası
+
+İnceleme tabanı `5bb71dd`, kurulu uygulama kodu `4c4f855`. [Ölçümler ve deneyler](dev-log.md#inceleme-20261213)
+ile [güncel iş listesi](../To-Do.md) ayrı tutulur. Aşağıdakiler öneridir.
+Bu plan, ekim ayındaki keşif notlarının aynı konulardaki önceliklerini günceller.
+
+**Önce açma kararını düzeltmek gerekiyor.** Bir cihaz için kilitlemeyi ertelemek,
+o cihazın hâlâ kilit açmaya uygun olduğu anlamına gelmemeli. Aynı ayrım konum
+ölçümünde ve macOS’un kilit değişikliğini doğrulamasında da korunmalı.
+İlk dört PR’ı birlikte doğrulamadan yeni sürümü günlük kullanıma almamayı öneriyorum.
+
+Korunacak davranışlar
+
+- İç içe VE ve VEYA, cihaz başına dBm eşikleri ve her cihazın bağımsız kayıp süresi.
+- Onay verilmiş güvenli bölgede Bluetooth olmadan da kilit açma. Elle kilitlemenin
+  ardından yeniden açılabilmesi kullanıcının seçtiği davranıştır. Bu izin
+  verilmemiş kayıtlara otomatik eklenmez.
+- Ekranı açık tutma kapalıyken yalnız doğrulanmış bölgede iki dakikalık ekran
+  uykusu. Sunum ve video için ekranı açık tutma istekleri, ekran koruyucu ve genel
+  macOS süreleri korunur. Genel otomatik açma yasağı ve yalnız uyandırma modu
+  tüm kaynaklardan parola girişini engeller.
+
+### PR 1 · Çoklu cihazda güncel açma kararı · yüksek · 1–2 gün
+
+**Kaynaklar** — `BLE.swift:124–160,320–421,592–611`, `DeviceRulePolicy.swift:41–59`,
+`AppDelegate.swift:488–507,551–568,624–635`.
+
+1. Her cihazın son geçerli ölçüm zamanını ve açma koşulunu ayrı izle. Bağlantı
+   koptuğunda, ölçüm eskidiğinde veya sinyal kilit eşiğinin altına düştüğünde
+   eski yakınlık yeni açma yetkisi vermesin. Kilitleme gecikmesini ve sinyal
+   kaybı sürelerini ayrı işlet. Pasif taramada yeni bir ölçümle tekrar doğrulama
+   mümkün kalsın.
+2. Aynı kural ağacını açma ve ayrılma için ayrı değerlendir. Açmada VE için tüm
+   gerekli dallar, VEYA için en az bir tam dal geçerli olsun. Kuyruğa alma ve
+   gönderim öncesinde aynı koşulu tekrar değerlendir. Geçerli güncel ölçüm
+   geri geldiğinde daha önceki `near` kaydı yeni kararı engellemesin.
+3. **Karar gerekiyor.** Sürekli iki eşik arasında kalan VEYA dalı, son yetkili
+   cihaz uzaklaşınca kilidi süresiz erteleyebiliyor. Önerim, daha önce sağlanmış
+   kural son geçerli yakınlığını kaybettiğinde mevcut sinyal zaman aşımını üst
+   sınır almak. Belirsiz ölçümler bu süreyi yenilemesin. İlk açılıştaki belirsizlik
+   ve geçerli başka bir VEYA dalı ayrı sınanmalı. Yeni süre veya ek örnek sayısı
+   saha ölçümü olmadan sabitlenmesin.
+
+**Kabul** — Saatin bağlantısı kesildikten 55 saniye sonra telefon yakına
+geldiğinde `saat VE telefon` açma üretmemeli. Aynı durumda `saat VEYA telefon`
+telefonla çalışmalı. Zayıf saat sinyali 300 saniyelik kilit gecikmesi boyunca
+açma izni vermemeli. İç içe kural, eşiğin tam sınırı, yeniden bağlantı ve
+ölçüm sırasında eşik düzenleme için sahte saatle test yazılmalı.
+
+### PR 2 · Konumun güncelliği ve izin geçişleri · yüksek · 0,5–1 gün
+
+**Kaynaklar** — `SafeZoneMonitor.swift:126–150,178–200,243–281`,
+`SafeZoneEditor.swift:99–116`, `AppDelegate.swift:422–443,491–494,593–609`.
+
+- Her başarısız konum isteğinden sonra, hata öncesi örnek yeni izin vermesin.
+  Aynı zaman damgasında çelişen iki sonuç gelirse yeni ve tutarlı ölçüm bekle.
+  Tekrarlanan aynı ölçüm geçerlilik süresini uzatmasın. Belirsizlikte normal
+  kilitleme kuralları hemen uygulanabilsin.
+- “Bu konumu kullan” için güncel ölçüm iste. Önerilen yaş sınırı 10 saniye.
+  Eski merkezi sessizce kaydetme. Ölçüm alınmasını mevcut bölgenin içinde olma
+  sonucundan ayır. Konum geçmişi veya koordinat günlüğü ekleme.
+- Açma için 10 saniyelik sınır, yarım saniyelik bekleme sırasında aşılacaksa
+  en fazla bir sessiz yenileme yap. Gönderim başlamadan sona eren konum
+  denemesinde araya giren BLE gelişini güncel kuralla yeniden değerlendir.
+  Devam eden bir parola girişinin yetki kaynağını değiştirme.
+
+**Kabul** — Hata öncesi konumun geri gelmesi, eş zamanlı çelişki, izin iptali
+ve 119,9 saniyelik merkez adayı erişim vermemeli. 9,8 saniye yaşındaki ölçümle
+başlayan denemede taze veri olmadan gönderim olmamalı. Yeni ve geçerli veri
+geldiğinde en fazla bir giriş yapılmalı. 30 saniyelik konum zaman aşımı korunmalı.
+
+### PR 3 · Kilit ve açma sonucunu doğrulama · yüksek · 1–2 gün
+
+**Kaynaklar** — `AppDelegate.swift:283–351,512–623,691–731,971–978,1086–1091`,
+`UnlockPolicy.swift`, `Tests/AppRuntime`.
+
+- Kilit isteği, kilidin doğrulanması ve başarısızlığı ayrı ele al. Kilitleme
+  çağrısının ve ekran koruyucunun başlatılmasının sonucunu denetle. Geçerli
+  oturumun kilidi doğrulandığında başarı bildirimi ve ilgili betik (`away`
+  veya `lost`) bir kez çalışsın. README’deki olay adlarını ve betik
+  argümanlarını koru. Başarısızlık veya zaman aşımında açık hata göster.
+- Açma sırasında bir kilit çevrimine tek işlem bağla. Bekleyen işlemi iptal
+  etmek ile kimlik bilgisinin gönderilmiş olması ayrı değerlendirilsin. Aynı
+  BLE yakınlığında tekrar uyanış ikinci parola göndermesin. Gerçek uzaklaşma
+  ve yeniden geliş için mevcut ayrı deneme hakkını test et.
+- `unlocked` betiğini ve oynatmayı doğrulanmış açma sonrasına taşı. Parola
+  gönderilmesi başarı sayılmasın. Kullanıcı kendi açmışsa yalnız geçen süreye
+  bakarak sonucu uygulamaya mal etme. Eski bir bildirimi yeni kilide bağlama.
+- Kilit, uyandırma, Esc ve tuş gönderimi öncesinde etkin oturumu denetle.
+  Gönderim iznini ilk olaydan önce yeniden kontrol et. Eksik izin, değişen
+  kullanıcı, uyku veya başka bir yöntemle açılma halinde bekleyen işi iptal et.
+  CGEvent kontrolü ve teslimi atomik olmadığı için kalıntı riski açıkça belirt.
+
+**Kabul** — Kilit oluşmadığında başarı bildirimi ve başarı betiği sıfır,
+kilit açılmadığında `unlocked` ve medya devamı sıfır, doğrulanmış tek açılışta
+ikisi en fazla bir kez. İkinci uyanışta, geç gelen oturum bildiriminde ve
+erişim izni kaybında fazladan tuş veya parola okuması olmamalı.
+Gerçek uygulama testinden önce mevcut testlerde doğrudan başarı bekleyen
+senaryoları istek ve doğrulama olarak ayır.
+
+### PR 4 · Anahtar Zinciri ve hata yolları · yüksek · 0,5–1 gün
+
+**Kaynaklar** — `AppDelegate.swift:792–868,1140–1144`. Yeni üretim bağımlılığı
+ve kalıcı parola önbelleği gerekmiyor.
+
+- [Apple’ın Anahtar Zinciri güncelleme akışını](https://developer.apple.com/documentation/security/updating-and-deleting-keychain-items)
+  izle. Mevcut öğeyi dar bir sorguyla güncelle. Yalnız bulunamadığında ekle.
+  Yazma hatasında önceki kayıt korunmalı. Boş veri ve bozuk UTF-8 kontrollü
+  biçimde reddedilmeli. Kullanıcıya gösterilen hata metinleri sekiz dilde olmalı.
+- [Apple’ın okuma yönergesine](https://developer.apple.com/documentation/security/secitemcopymatching(_:_:))
+  uygun olarak engelleyici okumayı ana iş parçacığından çıkar. Kilit ekranında
+  uygulama içi modal açma. Sonuç döndüğünde PR 3’teki aynı işlem, oturum ve
+  yetki hâlâ geçerliyse devam et. Gerçek parola test girdisi veya günlük olmasın.
+
+**Kabul** — Sahte depoda bulunamadı, erişim reddi, güncelleme hatası, bozuk/boş
+veri ve gecikmiş yanıt için çökme, yanlış başarı, gereksiz Return veya eski
+kaydın kaybı olmamalı.
+
+### PR 5 · Üst projeye katkıyı birleştirmeye hazırlama · gönderim öncesi · 0,5–1 gün
+
+1. #199 ve #200 ortak taban. #201 ile `contrib/safe-zone` birbirine paralel.
+   Önerim güvenli bölge katkısını cihaz eşiklerini içeren yeni bir yerel
+   bütünleştirme dalında hazırlamak. Mevcut dalların geçmişini koru. Önce
+   birleşen PR’a göre son tabanı seç ve birleşik farkı ayrıca incele.
+2. `deviceRule.v1` için #201 → bölge düzenleme → cihaz kuralını kaydetme → yeniden
+   açma sınamasında adlar, kural ve özel eşikler birebir kalmalı. Kısmi eski veri
+   göçü ve bilerek varsayılana dönüş ayrıca sınanmalı.
+3. Katkı dalında yerel sürümün sınırlı uyandırma denemelerini, ilgili güvenlik
+   düzeltmelerini ve çalışma zamanı testlerini koru. Sekiz çeviri tablosunu ve
+   iki README’yi birlikte doğrula. Katkı testleri yerel `master` dosyalarına
+   bağımlı kalmasın.
+4. Üst projenin 10.13 hedefini değiştirmeden önce destek kararı al. Xcode 27’de
+   macOS 12 doğrulamasını açıkça belgele. Normal derlemenin izlenen Info.plist’i
+   değiştirmesini önle. Gönderim için ayrıca onay alınır.
+
+**Kabul** — Çakışmasız deneme birleştirmesi, ayar turunda sıfır veri kaybı,
+belgelenen hedeflerde derleme ve dalın tek başına çalıştırılabilir testleri.
+Denemeyi yalıtılmış tercihlerle yap.
+
+### PR 6–8 · Kaynak kullanımı ve bakım
+
+| Sıra ve tahmin | Gerekçe ve yapılacak iş | Kabul ölçütü |
+|---|---|---|
+| 6 · BLE seçici ve kalibrasyon · 0,5–1 gün | `BLE.swift:246–253,446–467,546–580`, `RuleEditor.swift:267`, `StatusPanel.swift:175,338`. Pasif moda geçerken seçicinin açtığı bağlantıları da kapat. Liste filtresi, izleme ve kalibrasyonun veri kaynaklarını ayır. Kayıtlı genel eşik ve sürelerin türünü, sınırını ve sırasını başlangıçta doğrula. | Pasif geçişte sahipsiz bağlantı kalmaz. Süresi geçmiş dBm güncel gibi gösterilmez. Eşik altı satır listeden çıkar. Kapalı, arada ve ölçüm bekleyen durumlar ayırt edilir. Bozuk bir açma ayarı geçerli kilitlemeyi sessizce bozmaz. |
+| 7 · SQLite kaynakları · 2–4 saat | `LEDeviceInfo.swift:13–29,44–89`. Yalnız okuma açılışı, başarısız bağlantının kapatılması, bağlı sorgu parametreleri ve her dönüş yolunda [sqlite3_finalize](https://www.sqlite.org/c3ref/finalize.html) kullan. | Bellek içi SQLite testinde bulunan ve bulunamayan kayıtlar sonrası açık sorgu sayısı başlangıca döner. Veritabanına erişilemediğinde cihaz seçimi çalışır. |
+| 8 · Güncelleme ve giriş ayarları · 0,5–1 gün | `checkUpdate.swift:11–49` ve `AppDelegate.swift:931–936`. Yayın yokken 404 yanıtını ve ağ hatalarını süreli olarak hatırla. Eşzamanlı istekleri birleştir. Sürüm bileşenlerini sayısal karşılaştır ve isteğe bağlı `v` önekini tanı. Otomatik başlatma anahtarını yalnız sistem işlemi başarılıysa kaydet. | 404 sonrası her açılışta yeni istek yok. Aynı/eski sürüm bildirim üretmez. Daha yeni sürüm tek bildirim üretir. Sistem kaydı reddederse iki menü ve kayıtlı tercih eski durumunu korur. |
+
+### Saha doğrulaması ve kapsam
+
+Her değişiklikte önce gözlemi yeniden üreten bir test ekle, ardından
+`./scripts/check.sh` çalıştır. Arayüz değişikliklerinde Türkçe ve İngilizce
+öncesi/sonrası görüntülerini kaydet. Birleşik sürümde önce sahte giriş ve
+saatle test et. İmzalı fiziksel denemeleri özel bir ortamda yap.
+
+| Deneme | Süre ve yer | Beklenen gözlem |
+|---|---|---|
+| Saat VE telefon, ardından saat VE (telefon VEYA kulaklık) | 5–10 dk, Mac ve cihazlar | Deneme için konumla açmayı kapat. Saatin bağlantısı kesilmişken diğer cihazın gelişi tek başına açmaz. Geçerli alternatif dal ve saat birlikte açabilir. Deney sonunda önceki ayarı geri yükle. |
+| Güvenli bölge ve ekran | 3–5 dk, kayıtlı konum | Cihazlar uzaktayken iki dakika giriş yapma. Ekran kapalı kalır. Dokunarak uyandırınca bölge doğrulanırsa tek açma beklenir. Ayar kapalıyken konum açma yetkisi vermez. |
+| Sınır ve oturum değişimi | İlk uygun çıkışta 3–5 dk, Mac | Dışarıda normal cihaz kuralı geri gelir. Başka oturuma geçişte önceki oturum tuş, kilit veya uyandırma olayı üretmez. |
+
+Dağıtım kimliği, notarization ve yayın betiği ayrı bir karar gerektiriyor.
+`release` ve Xcode projesindeki eski ekip kimliği değiştirilmeden mevcut
+yerel imzalı kurulumun yeniden üretilebildiği varsayılmamalı. Otomatik yayın,
+kalıcı güç profili değişikliği ve parola önbelleği bu düzeltme grubuna dahil değil.
+
+---
+
+## 1. Özet · 19 Ekim 2026 tarihli ilk keşif
+
+Buradan sonraki bölümler ilk keşif sırasındaki kodu ve o günkü önerileri
+anlatır. Eski satır numaraları, hata listesi, süreler ve kısıtlar tarihsel
+bağlam içindir. Yeni değişiklikleri yukarıdaki incelemeye göre değerlendir.
 
 **Durum.** Upstream (ts1/BLEUnlock) son push 2024-07-12; 77 açık issue, 20 açık PR, maintainer "aktif geliştirme yok" diyor (#159). Proje Xcode 27 ile derlenmiyordu (deployment target 10.13; 27.0 SDK'nın alt sınırı 12.0), hosted CI içeriyordu, release betiği ve team kimliği ts1'e bağlı. Faz 0: derleme, CI silme ve bağlantılar kapatıldı (yerel ağaç derleniyor: `scripts/check.sh` exit 0, ~12 s; CI silindi; AboutBox/checkUpdate bağlantıları fork'a çevrildi). Release betiği (`release:10-11`, takeshi.sone@gmail.com / 42LGPQYC7M) ve pbxproj team kimliği hâlâ ts1'e ait (Z22) → F6/F7.
 

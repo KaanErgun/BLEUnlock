@@ -858,3 +858,81 @@ için test adımları aşağıdadır.
    Panelde konumun dışarıda olduğunu gör. Cihazları uzaklaştırıp normal gecikmeyi
    bekle. Mac kilitlenmeli ve cihaz kuralı sağlanana kadar konumla açılmamalı.
    Denemeyi güvenli bir yerde yap. Bölgeden çıkışın algılanması anlık değildir.
+
+<a id="inceleme-20261213"></a>
+## 13 Aralık 2026 — Proje incelemesi
+
+İncelenen yerel HEAD `5bb71dd`, uygulama kodu `4c4f855`. Bu iki commit
+arasında yalnız belgeler değişmiş. macOS 27.2, Xcode 27.2. [Düzeltme planı](PLAN.md#inceleme-20261213)
+kabul senaryolarını içerir. Ham kontrol çıktıları bu makinede
+`build/evidence/review-20261213/` altındadır. Geçici deneyler uygulama
+koduna eklenmedi. Çıkış kodu 0 olan bir gözlem deneyi de hatalı davranış
+gösterebilir. Bu deneyler normal test sayısına eklenmedi.
+
+### Mevcut sürüm
+
+- `./scripts/check.sh` iki kez 0 döndürdü. Her koşuda 10 grup ve 2.363 kontrol,
+  sekiz dilde 119 anahtar, dört AboutBox ve iki konum izni metni doğrulandı.
+  İlk geçişte Xcode iki kez `error: the following command failed with exit code 0 but produced no further output`
+  yazdı. İkinci geçişte hata satırı yok. `check.log`, `check-repeated.log`.
+- `/Applications/BLEUnlock.app` için `codesign --verify --deep --strict`
+  çıkış kodu 0. Çalıştırılabilir dosya SHA-256 özeti
+  `be77a46fe67db1c47631602cbb62a33c311fea684946f516b7276536a13bb3de`
+  kurulum kaydıyla eşleşti. Uygulama yeniden başlatılmadı.
+- Önceden oluşmuş günlükte 16.32.24 ve 16.38.58 uyanışlarından sonra birer
+  parola gönderim kaydı ve birer açılma bildirimi var. İkinci uyanışta iki
+  `unlock_attempt` satırı var, tek gönderim kaydı var. Kaynak BLE veya konum
+  olarak ayırt edilemiyor. Bu kayıt cihazların uzakta olduğunu veya açılışı
+  hangi yöntemin tamamladığını kanıtlamaz. 16.34.26’da ekran uykusu ve kilit
+  bildirimi art arda gelmiş. `session-events.log` yalnız olay adlarını ve
+  zamanlarını içerir.
+- İki açılmadan sonra güncelleme isteği 404 döndürmüş. Fork üzerinde
+  `releases/latest` isteği ayrıca HTTP 404 döndürdü. Yayın listesi boştu.
+  `checkUpdate.swift:31–34` son deneme zamanını yalnız sürüm etiketi okunursa
+  kaydediyor. Bu nedenle tekrarlanan istekler 24 saatlik aralıkla sınırlanmıyor.
+
+### Üretim yöntemleriyle yalıtılmış deneyler
+
+Aşağıdaki deneylerde gerçek parola, tuş gönderimi, fiziksel radyo veya
+gerçek konum kullanılmadı. Üretim karar kodu, sahte platform yanıtları ve
+denetlenebilir saatle çalıştırıldı.
+
+| Kanıt | Deney | Gözlem |
+|---|---|---|
+| `radio.log` | VE kuralında A yakındı, bağlantısı koptu. 55 saniye sonra B yakına geldi. | 55,5 saniyede A hâlâ yakın sayıldı, toplu `close` oluştu. 60. saniyede `lost` geldi. Bu ölçüm BLE kararını gösterir. |
+| `radio.log` | Kilit gecikmesi 300 saniye, A’nın sinyali −95 dBm, B yeni yaklaştı. | A 240,5 saniyede hâlâ yakın sayıldı, `close` oluştu. |
+| `radio.log` | VEYA kuralında A kayboldu. B sürekli iki eşik arasındaydı. | 3.600 sanal saniye sonunda durum belirsiz, yeni kilit olayı yok. Mevcut üç durumlu kuralla uyumlu. Üst süre sınırı ürün kararıdır. |
+| `location.log` | Başarılı ölçüm, konum hatası, aynı eski ölçüm. Ayrı denemede aynı zaman damgasıyla dışarı ve içeri ölçümleri. | Her iki durumda içeride kararı ve birer sahte parola okuma oluştu. Yeni merkez için 119,9 saniyelik örnek de kabul edildi. |
+| `location.log` | Kilit anında 9,8 saniyelik örnek, arada BLE gelişi, ardından 0,5 saniyelik beklemenin bitmesi. | Parola okunmadı. Yeni ölçüm talebi ve bekleyen açma kalmadı. İlk anda eski veriyle giriş engelleniyor, geçerli gelişin yeniden değerlendirilmesi eksik. |
+| `runtime-probe.log` | Kilit çağrısına rağmen oturum açık kaldı. Ters yönde de giriş sonrasında oturum kilitli kaldı. | İlk durumda bir bildirim ve bir betik, ikinci durumda `unlocked` betiği ve bir medya devam çağrısı oluştu. |
+| `runtime-probe.log` | Aynı kilit ve kesintisiz BLE yakınlığında ikinci ekran uyanışı. Yeni konumun BLE denemesinin yerini aldığı ayrı kontrol. | İlkinde iki sahte parola okuma ve iki başarı betiği oluştu. Konum tek başına aynı kilitte bir kez okudu. BLE’den taze konuma geçişte ilk zamanlayıcı iptal oldu ve tek okuma gerçekleşti. |
+| `runtime-probe.log`, `location.log` | Konsol değişti ama oturum bildirimi henüz gelmedi. Ayrı deneyde boş parola verildi. | Konsol değişiminde parola okunmadı. Ayrı yollarda Esc, ekran uyandırma ve kilitleme isteği oluştu. Boş veride metin yokken Return çifti ve başarı betiği oluştu. |
+| `menu.log`, `radio.log` | Pasife geçiş, liste eşiği ve takip süresi değişimi, bozuk genel eşik. | Seçici bağlantısı açık kaldı. −40 filtresinde −91 satırı kaldı. Takip örneği yokken editör ifadesi eski −55 değerini döndürdü. Geçersiz −101 açma eşiğinde kayıp sonrası kilit olayı oluşmadı. Arayüz ifadesi sahte veriyle değerlendirildi. |
+| `sqlite-probe.log` | İki veritabanı yolu `:memory:` ile değiştirilmiş `LEDeviceInfo.swift`. Boş tablolarda 100 sentetik arama. | `sqlite3_next_stmt` ile sayılan kapanmamış sorgu sayısı 0’dan 200’e çıktı. Sistem Bluetooth veritabanlarına erişilmedi. |
+
+**Kod incelemesiyle sınırlı bulgular** — Anahtar Zinciri öğesinin silinip
+eklenmesi, geçersiz UTF-8 için zorunlu açma, giriş öğesi dönüş değerinin göz
+ardı edilmesi ve dağıtım betiğindeki ekip kimliği kaynakta görüldü. Gerçek
+Anahtar Zinciri hatası, oturum değiştirme, imzalı yayın veya fiziksel sınır
+geçişi bu incelemede tetiklenmedi.
+
+### Katkı dallarının birlikte çalışması
+
+- `ts1/BLEUnlock` ana dalı `2eeb35d`, fork ana dalı `ba0cabb`.
+  #199, #200 ve #201 açık. Fork Actions kapalı. `contrib/safe-zone`
+  yerel HEAD `f98d85a`. #201 başı `43cfd1c` ile ortak tabanı `23cb9e2`.
+- `git merge-tree --write-tree --name-only contrib/device-thresholds contrib/safe-zone`
+  çıkış kodu 1. AppDelegate, BLE, sekiz dil tablosu ve iki README olmak üzere
+  12 dosya çakıştı. Çalışma ağacında birleştirme yapılmadı.
+  `merge-simulation.log`.
+- #201 depolama koduyla bellek içinde tek özel eşik kaydedildi. Güvenli
+  bölge dalında salt okuma sonrasında eşik sayısı 1 kaldı. Aynı dalda cihaz
+  kuralı yeniden kaydedilince 0 oldu. Bu, iki ayrı sürüm arasında kayıt
+  uyumsuzluğudur. Kurulu birleşik sürümde veri kaybı gözlenmedi.
+  `branch-roundtrip.log`.
+- `git archive contrib/safe-zone` ile oluşturulmuş geçici kopyada imzasız
+  Debug derlemesi varsayılan hedefle 65 döndürdü. Xcode çıktısı
+  `The macOS deployment target 'MACOSX_DEPLOYMENT_TARGET' is set to 10.13, but the range of supported deployment target versions is 12.0 to 27.2.x.`
+  Başka bir geçici kopyada `MACOSX_DEPLOYMENT_TARGET=12.0` ile x86_64 ve arm64
+  derlendi. Sürüm fazı bu dalda geçici Info.plist’i değiştirdi. Yerel projenin
+  Info.plist’i değişmedi. `pr-default-target.log`, `pr-target-12.log`.

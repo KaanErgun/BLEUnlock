@@ -1,10 +1,12 @@
 # BLEUnlock — Yapılanlar ve yapılacaklar
 
-13 Aralık 2026 günü `4c4f855` üzerinde doğrulandı. Tek güncel iş listesi bu dosyadır.
+13 Aralık 2026 günü `5bb71dd` üzerinde incelendi. Kurulu kod `4c4f855`.
+Tek güncel iş listesi bu dosyadır. [Düzeltme sırası](docs/PLAN.md#inceleme-20261213)
+ve [inceleme kanıtları](docs/dev-log.md#inceleme-20261213) hazır. Henüz düzeltme uygulanmadı.
 [Keşif planı](docs/PLAN.md) önerileri ve varsayımları içerir; kutucukları güncel durum
 göstergesi değildir. Tarihli test ve cihaz kanıtları [dev-log](docs/dev-log.md) içindedir.
 
-Durumlar: **Tamamlandı**, **Kısmen**, **Bekliyor** ve **Karar gerekli**. Sonraki
+Durumlar **Tamamlandı**, **Kısmen**, **Planlandı**, **Bekliyor** ve **Karar gerekli** olarak gösterilir. Sonraki
 fazların ayrıntıları keşif önerileridir; uygulanmaları ve platform varsayımları ayrıca
 değerlendirilecektir.
 
@@ -21,7 +23,7 @@ Bu Mac’te **Konumla kilidi aç** etkin, **Ekranı açık tut** kapalı.
 Doğrulanmış güvenli bölgede BLEUnlock, iki dakika işlem yapılmadığında ekranı
 uyutmayı ister. Ekranı açık tutan başka bir uygulama varsa bekler. Bölge
 dışında macOS’un süreleri geçerlidir. Ekran koruyucu çalışırken veya ekran
-uyurken uygulama geri dönülmesini bekler. Ekran açıkken en fazla 10 saniyelik
+uyurken uygulama kullanıcının geri dönmesini bekler. Ekran açıkken en fazla 10 saniyelik
 doğrulanmış konumla, Bluetooth cihazına gerek kalmadan elle kilitlemeden
 sonra bile otomatik açma denenir.
 Bu sırada Mac’in yanındaki başka biri oturuma erişebilir. Sürüm numarası değişmedi. İmza, paket özeti ve geri dönüş bilgileri [dev-log](docs/dev-log.md)
@@ -39,15 +41,27 @@ içinde. Yerel `master` gönderilmedi.
 | Son otomatik açma düzeltmesi | Tamamlandı | Eski imzaya bağlı macOS izin kaydı yenilendi. 19 Ekim'de üç otomatik açma ve iki tam kilitleme/uyandırma/açma çevrimi kaydedildi; kullanıcı çalıştığını doğruladı. | Farklı cihaz ve kilit ekranı durumları henüz kapsamlı test edilmedi. |
 | Menü paneli | Tamamlandı | Cihaz ve sinyal durumu, kilit eşikleri, davranış ve ayarlar ayrıldı. Kayıtlı tercihler korundu. | Otomatik kilit ve açma çevrimi bu arayüz turunda denenmedi. |
 | Menü için üst projeye katkı | Kısmen | [PR #199](https://github.com/ts1/BLEUnlock/pull/199) özgün `2eeb35d` tabanında yalnızca `8d551bf` değişikliğini içeriyor. | Birleştirme üst proje sahibinin kararını bekliyor. |
-| Çoklu cihaz | Tamamlandı | VE ve VEYA grupları iç içe kurulabiliyor. Her cihazın ölçümü ve süresi bağımsız. Tek cihaz, bozuk kayıt, iptal, eşik değişimi ve uyku yolları sınandı. | Fiziksel çoklu cihaz çevrimi aşağıdaki listede. |
+| Çoklu cihaz | Kısmen | VE ve VEYA grupları iç içe kurulabiliyor. Her cihazın ölçümü ve süresi bağımsız. Tek cihaz, bozuk kayıt, iptal, eşik değişimi ve uyku yolları sınandı. | Gecikme sırasında eski sinyalle açma riski PR 1 kapsamında. Fiziksel çevrim bekliyor. |
 | Çoklu cihaz için üst projeye katkı | Kısmen | [PR #200](https://github.com/ts1/BLEUnlock/pull/200) menü PR’ı #199 üzerindeki [tek ek değişikliği](https://github.com/KaanErgun/BLEUnlock/commit/23cb9e2df0c8205a03703475395c0cd0750da1a3) içeriyor. | İki PR da üst projenin incelemesini bekliyor. |
 | Cihaza özel eşikler | Tamamlandı | Her cihazın iki eşiği 1 dBm adımla değiştirilebilir. Özel değerler kaydedilene kadar genel değerler geçerli. Varsayılana dönüş cihaz bazında çalışıyor. | Fiziksel mesafeye göre ayar ve kilit çevrimi kullanıcıyla yapılacak. |
 | Eşikler için üst projeye katkı | Kısmen | [PR #201](https://github.com/ts1/BLEUnlock/pull/201) #200 üzerine [tek ek değişiklik](https://github.com/KaanErgun/BLEUnlock/commit/43cfd1c26f57867e1ca1fa5d62ae3cc4acc85b99) getiriyor. | Üst proje incelemesi bekleniyor. Güvenli bölge ayrı dalda. |
-| Güvenli bölge | Tamamlandı | Eksik konum yetkisi eklendi. Süresiz bekleme giderildi. Yeni bölgede konumla açma seçili gelir ve kayıtta onay ister. Ekranı açık tutma bağımsız ve varsayılan kapalı. Kayıtlı bölgede iki dakika sonra gerçek ekran uykusu doğrulandı. Konum yenilemesi ve Bluetooth ekran koruyucuyu kapatmaz. | Fiziksel sınır geçişi ve uyanışta kilit açma bekliyor. |
-| Güvenli bölge için üst projeye katkı | Kısmen | `contrib/safe-zone` dalında #200 üzerine `3d0f458`, `c49870a`, `be750d4`, `14c8537`, `7e9956f` ve `f98d85a` eklendi. | Dalı gönderip PR açmak için kullanıcı onayı bekleniyor. |
+| Güvenli bölge | Kısmen | Eksik konum yetkisi eklendi. Süresiz bekleme giderildi. Yeni bölgede konumla açma seçili gelir ve kayıtta onay ister. Ekranı açık tutma bağımsız ve varsayılan kapalı. Kayıtlı bölgede iki dakika sonra gerçek ekran uykusu doğrulandı. Konum yenilemesi ve Bluetooth ekran koruyucuyu kapatmaz. | Eski ölçümün yeniden kabulü PR 2 kapsamında. Cihazlar uzaktayken açma ve fiziksel sınır geçişi bekliyor. |
+| Güvenli bölge için üst projeye katkı | Kısmen | `contrib/safe-zone` dalında #200 üzerine `3d0f458`, `c49870a`, `be750d4`, `14c8537`, `7e9956f` ve `f98d85a` eklendi. | Önce #201 ile kayıt uyumunu ve Xcode hedefini doğrula. Gönderim için ayrıca onay gerekli. |
 | RSSI ve izin düzeltmeleri | Kısmen | RSSI/polling ve izin istemi için yerel `contrib/rssi-wake-safety` dalı mevcut. | Eski `/private/tmp/BLEUnlock-upstream-pr` klasörü artık yok; worktree kaydı prunable. Dal korunuyor; çalışma kopyası yeniden oluşturulmalı, kapsam farkı ve test/review tamamlanmalı. Push ve PR henüz yapılmadı. |
 
-## Kalan işler
+## Düzeltme sırası
+
+Aşağıdaki PR numaraları [yerel planın](docs/PLAN.md#inceleme-20261213) sırasıdır.
+GitHub’daki mevcut katkılar yukarıda # işaretiyle gösterilir.
+
+| Öncelik | İş | Durum ve karar |
+|---|---|---|
+| 1 | PR 1 ve 2 · Kopan cihazı veya hata öncesi konumu yeni açma izni sayma. | Planlandı. Belirsiz VEYA dalı için üst süre kararı gerekiyor. |
+| 2 | PR 3 ve 4 · Kilit ve açma sonucunu doğrula. Aynı kilitte yinelenen girişleri ve Anahtar Zinciri hatalarını ele al. | Planlandı. Kalıcı parola önbelleği eklemeden ilerlenmesi öneriliyor. |
+| Gönderimden önce | PR 5 · Eşikler ve bölgeyi birlikte doğrula. | Bekliyor. Kural yeniden kaydında özel eşik kaybı ve dal çakışmaları giderilmeli. |
+| 3 | PR 6–8 · Seçici, kaynak kullanımı, güncelleme ve giriş öğesi. | Planlandı. Düzeltmeler aynı kapsamda ayrı ayrı sınanabilir. |
+
+## Diğer fazlar ve saha işleri
 
 | Öncelik | Alan | Durum | Yapılacak iş | Tamamlanma ölçütü / bağımlılık |
 |---|---|---|---|---|
@@ -69,14 +83,15 @@ alınan kararları açıklar. 13 Aralık’ta menünün ardından çoklu cihaz, 
 | İş | Durum | Gereken karar |
 |---|---|---|
 | Gerçek cihazlarla yakınlık denemesi | Bekliyor | Kendi cihazlarını seç ve oturumun kilitlenebileceği bir zamanı belirle. [Uygulama adımları](docs/dev-log.md#gercek-cihaz-denemesi) |
-| Gerçek konumla deneme | Kısmen | Bölge kaydedildi ve içeride olduğu doğrulandı. Ekran uykusundan dönüş, konumla açma ve sınır geçişi sınanacak. [Gerçek konum testi](docs/dev-log.md#konumla-acma-denemesi) |
+| Gerçek konumla deneme | Kısmen | Bölge kaydedildi ve içeride olduğu doğrulandı. Uyanış sonrası açılma bildirimleri görüldü. Konumun tek başına yeterli olduğu senaryo ve sınır geçişi sınanacak. [Gerçek konum testi](docs/dev-log.md#konumla-acma-denemesi) |
 | Cihaz başına sinyal ayarı | Bekliyor | Her cihaz için istenen kilitleme ve açma mesafesini belirle. [Ölçüm ve deneme](docs/dev-log.md#esik-denemesi) |
 
 ## Kararlar
 
 | Konu | Durum | Neye karar verilecek |
 |---|---|---|
-| Yeni faz kapsamı | Karar gerekli | Faz 2 ve sonraki fazların hangisi, hangi sırada uygulanacak? |
+| Yeni faz kapsamı | Karar gerekli | Önce güncel Bluetooth ve konum kanıtı, sonra doğrulanmış sonuç akışı için planlanan PR 1–4 kapsamı onaylanacak mı? |
+| VEYA kuralında belirsizlik | Karar gerekli | Son geçerli yakınlık kaybolduktan sonra kalan cihaz iki eşik arasında kalıyorsa mevcut sinyal zaman aşımı sonunda kilitlemeyi öneriyorum. İlk kurulum ayrı tutulacak. |
 | Bundle kimliği ve imza | Karar gerekli | Gelecek dağıtım mevcut bundle ID ile mi, yeni kimlikle mi yapılacak; Debug imzası ne olacak? Yerel kurulum mevcut ID ve Developer ID ile çalışıyor. |
 | macOS destek aralığı | Karar gerekli | Gelecek sürüm 12'de mi kalacak, 13 veya üstünü mü hedefleyecek? |
 | Parolanın bellekte tutulması | Karar gerekli | Kilit ekranı sırasında Keychain etkileşimini önlemek için hangi yöntem seçilecek? |
@@ -94,8 +109,9 @@ alınan kararları açıklar. 13 Aralık’ta menünün ardından çoklu cihaz, 
 
 ## Sonraki net adımlar
 
-| Sıra | İş | Tahmini süre / yer | Gereken karar |
+| Sıra | İş | Tahmini süre ve yer | Gereken karar |
 |---|---|---|---|
-| 1 | Saat, telefon ve kulaklıkla iç içe kuralı kur ve kilitleme döngüsünü dene. | 5–10 dk / bu Mac ve seçilen cihazlar | Kendi cihazlarını ve uygun zamanı seç. |
-| 2 | Bölge içinde Bluetooth cihazları uzaktayken kilit açmayı, dışarıda normal davranışı dene. | 3–5 dk / bu Mac | Oturumun kilitlenebileceği zamanı seç. Dışarıdaki kontrolü ilk uygun yolculukta yap. |
-| 3 | İki cihazın sinyalini ayrı ölç ve eşiklerini ayarla. | 3–5 dk / bu Mac, Durum → Kuralı düzenle… | Her cihaz için istediğin mesafeye karar ver. |
+| 1 | İlk düzeltme grubunu ve belirsiz VEYA sonucunun süresini kararlaştır. | 5 dk, [plan](docs/PLAN.md#inceleme-20261213) | PR 1–4 kapsamı ve son geçerli yakınlıktan sonra uygulanacak süre. |
+| 2 | İnceleme örneklerini kalıcı testlere dönüştür. PR 1 ve 2’yi doğrula. | 1,5–3 gün, yerel çalışma dalları | İlk karar kapsamında ek tercih gerekmiyor. |
+| 3 | Doğrulanmış kilit/açma olayları ve Anahtar Zinciri değişikliklerini sına. | 1,5–3 gün, yerel çalışma dalları | Gerçek oturum testleri için uygun zamanı seç. |
+| 4 | Eşik ve konum kayıt uyumunu, iki mimariyi ve saha senaryolarını doğrula. | 0,5–1 gün, katkı dalı ve Mac | Hedef sürüm, saha zamanı ve gönderimden önce açık onay. |
