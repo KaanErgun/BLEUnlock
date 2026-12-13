@@ -29,7 +29,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     let prefs = UserDefaults.standard
     var displaySleep = false
     var systemSleep = false
-    var connected = false
+    var ruleWindow: NSWindow?
+    var ruleEditorChanged: (() -> Void)?
+    var ruleNames: [String: String] = [:]
+    var invalidRule = false
+    var pendingUnlock: Timer?
+    var systemWakeTimer: Timer?
     var userNotification: NSUserNotification?
     var nowPlayingWasPlaying = false
     var aboutBox: AboutBox? = nil
@@ -108,7 +113,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         let menuItem = deviceMenu.addItem(withTitle: menuItemTitle(device: device), action:#selector(selectDevice), keyEquivalent: "")
         menuItem.target = self
         deviceDict[device.uuid] = menuItem
-        if (device.uuid == ble.monitoredUUID) {
+        ruleEditorChanged?()
+        if monitoredIDs.contains(device.uuid) {
             menuItem.state = .on
         }
     }
@@ -116,6 +122,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     func updateDevice(device: Device) {
         if let menu = deviceDict[device.uuid] {
             menu.title = menuItemTitle(device: device)
+            ruleEditorChanged?()
         }
     }
     
@@ -124,32 +131,56 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             menuItem.menu?.removeItem(menuItem)
         }
         deviceDict.removeValue(forKey: device.uuid)
+        ruleEditorChanged?()
     }
 
-    func updateRSSI(rssi: Int?, active: Bool) {
-        defer { panelChanged?() }
-        if let r = rssi {
-            lastRSSI = r
-            monitorMenuItem?.title = "\(r) dBm · " + (active ? t("panel_active") : t("panel_passive"))
-            if (!connected) {
-                connected = true
-                statusItem.button?.image = NSImage(named: "StatusBarConnected")
+    var monitoredIDs: [UUID] {
+        (ble.rule?.identifiers ?? []).compactMap(UUID.init(uuidString:))
+    }
+
+    func displayName(_ uuid: UUID) -> String {
+        if let name = ruleNames[uuid.uuidString] { return name }
+        if let name = ble.name(for: uuid)?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !name.isEmpty { return name }
+        return "\(t("rule_unnamed")) · \(uuid.uuidString.suffix(4))"
+    }
+
+    func readingsChanged() {
+        let ids = monitoredIDs
+        var iconOn = ble.presence
+        if invalidRule {
+            monitorMenuItem?.title = t("rule_invalid")
+        } else if ids.count > 1 {
+            switch ble.state {
+            case .near: monitorMenuItem?.title = t("rule_match")
+            case .away: monitorMenuItem?.title = t("rule_miss")
+            case .unknown: monitorMenuItem?.title = t("rule_pending")
+            }
+        } else if let uuid = ids.first {
+            // Scripts keep their last single-device sample. A group has no single RSSI.
+            if let reading = ble.reading(for: uuid) {
+                lastRSSI = reading
+                let mode = ble.isActive(for: uuid) ? t("panel_active") : t("panel_passive")
+                monitorMenuItem?.title = "\(reading) dBm · \(mode)"
+                iconOn = true
+            } else {
+                monitorMenuItem?.title = ble.state == .unknown ? t("panel_waiting") : t("not_detected")
             }
         } else {
-            monitorMenuItem?.title = ble.monitoredUUID == nil ? t("device_not_set") : t("not_detected")
-            if (connected) {
-                connected = false
-                statusItem.button?.image = NSImage(named: "StatusBarDisconnected")
-            }
+            monitorMenuItem?.title = t("device_not_set")
         }
+        statusItem.button?.image = NSImage(named: iconOn ? "StatusBarConnected" : "StatusBarDisconnected")
+        panelChanged?()
+        ruleEditorChanged?()
     }
 
     func bluetoothStateChanged() {
-        if ble.centralMgr.state != .poweredOn {
-            updateRSSI(rssi: nil, active: false)
-        } else {
-            panelChanged?()
-        }
+        readingsChanged()
+    }
+
+    func presenceUncertain() {
+        cancelWakeAttempts()
+        readingsChanged()
     }
 
     func bluetoothPowerWarn() {
@@ -237,6 +268,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func cancelWakeAttempts() {
+        cancelPendingUnlock()
         wakeTimer?.invalidate()
         wakeTimer = nil
         wakeAttempts = 0
@@ -295,7 +327,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
     }
 
-    func fakeKeyStrokes(_ string: String) -> Bool {
+    func fakeKeyStrokes(_ string: String, timer: Timer) -> Bool {
         guard let src = CGEventSource(stateID: .hidSystemState) else { return false }
         // Keep the existing limit of 20 UTF-16 code units per event.
         for chunk in chunksUTF16(string) {
@@ -305,7 +337,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 pressEvent.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress!)
             }
             // A concurrent Watch/Touch ID unlock can change focus during Keychain access.
-            guard isScreenLocked() else { return false }
+            guard canSubmitUnlock(timer) else { return false }
             pressEvent.post(tap: .cghidEventTap)
             releaseEvent.post(tap: .cghidEventTap)
         }
@@ -313,7 +345,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         // Return key
         guard let pressReturn = CGEvent(keyboardEventSource: src, virtualKey: 52, keyDown: true),
               let releaseReturn = CGEvent(keyboardEventSource: src, virtualKey: 52, keyDown: false),
-              isScreenLocked() else { return false }
+              canSubmitUnlock(timer) else { return false }
         pressReturn.post(tap: .cghidEventTap)
         releaseReturn.post(tap: .cghidEventTap)
         return true
@@ -328,6 +360,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         return false
     }
     
+    func cancelPendingUnlock() {
+        pendingUnlock?.invalidate()
+        pendingUnlock = nil
+    }
+
+    func canSubmitUnlock(_ timer: Timer) -> Bool {
+        return pendingUnlock === timer && !manualLock && ble.presence &&
+            ble.unlockRSSI != ble.UNLOCK_DISABLED && !systemSleep && !displaySleep &&
+            !prefs.bool(forKey: "wakeWithoutUnlocking") && isScreenLocked()
+    }
+
     func tryUnlockScreen() {
         let skipReason = shouldAttemptUnlock(
             manualLock: manualLock, presence: ble.presence,
@@ -353,19 +396,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             return
         }
 
+        guard pendingUnlock == nil, isScreenLocked() else { return }
         unlockLogger.info("unlock_attempt")
-        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false, block: { [weak self] _ in
+        scheduleUnlock()
+    }
+
+    func scheduleUnlock() {
+        pendingUnlock = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false) { [weak self] timer in
             guard let self = self else { return }
-            guard self.isScreenLocked() else {
-                unlockLogger.info("unlock_skipped reason=not_locked")
-                return
-            }
+            defer { if self.pendingUnlock === timer { self.pendingUnlock = nil } }
+            guard self.canSubmitUnlock(timer) else { return }
             guard let password = self.fetchPassword(warn: true) else {
                 unlockLogger.error("unlock_skipped reason=password_unavailable")
                 return
             }
 
-            guard self.fakeKeyStrokes(password) else {
+            // Keychain may have run a nested event loop while presence changed.
+            guard self.canSubmitUnlock(timer), self.fakeKeyStrokes(password, timer: timer) else {
                 unlockLogger.info("unlock_skipped reason=typing_aborted")
                 return
             }
@@ -379,7 +426,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             }
             self.playNowPlaying()
             self.runScript("unlocked")
-        })
+        }
     }
 
     @objc func onDisplayWake() {
@@ -392,22 +439,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onDisplaySleep() {
         lockLogger.info("display_sleep")
         displaySleep = true
+        cancelPendingUnlock()
     }
 
     @objc func onSystemWake() {
         lockLogger.info("system_wake")
-        Timer.scheduledTimer(withTimeInterval: 1, repeats: false, block: { _ in
+        systemWakeTimer?.invalidate()
+        systemWakeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: false, block: { _ in
             lockLogger.info("system_wake_ready")
             NSApp.setActivationPolicy(.accessory) // Hide Dock icon again
             self.systemSleep = false
-            self.tryUnlockScreen()
+            self.ble.resumeMonitoring()
         })
     }
     
     @objc func onSystemSleep() {
         lockLogger.info("system_sleep")
         systemSleep = true
+        systemWakeTimer?.invalidate()
         cancelWakeAttempts()
+        ble.suspendMonitoring()
         // Set activation policy to regular, so the CBCentralManager can scan for peripherals
         // when the Bluetooth will become on again.
         // This enables Dock icon but the screen is off anyway.
@@ -447,24 +498,55 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func selectDevice(item: NSMenuItem) {
-        for (uuid, menuItem) in deviceDict {
-            if menuItem == item {
-                monitorDevice(uuid: uuid)
-                prefs.set(uuid.uuidString, forKey: "device")
-                menuItem.state = .on
-            } else {
-                menuItem.state = .off
-            }
+        // The legacy shortcut may replace one device, never a saved multi-device rule.
+        guard monitoredIDs.count <= 1, !invalidRule, ruleWindow == nil else {
+            showRuleEditor()
+            return
+        }
+        guard let uuid = deviceDict.first(where: { $0.value === item })?.key else { return }
+        let id = uuid.uuidString
+        let names = ble.devices[uuid].map { [id: $0.description] } ?? [:]
+        saveDeviceRule(.device(id), names: names)
+    }
+
+    func loadDeviceRule() {
+        do {
+            applyDeviceRule(try DeviceRuleStore.load(from: prefs))
+        } catch {
+            invalidRule = true
+            applyDeviceRule(nil)
         }
     }
 
-    func monitorDevice(uuid: UUID) {
-        cancelWakeAttempts()
-        connected = false
-        statusItem.button?.image = NSImage(named: "StatusBarDisconnected")
-        monitorMenuItem?.title = t("not_detected")
-        ble.startMonitor(uuid: uuid)
-        panelChanged?()
+    @discardableResult
+    func saveDeviceRule(_ rule: DeviceRule, names: [String: String]) -> Bool {
+        let value = DeviceRuleStore.Configuration(rule: rule, names: names)
+        do {
+            try DeviceRuleStore.save(value, to: prefs)
+            let saved = try DeviceRuleStore.load(from: prefs)
+            guard saved?.rule == rule else { throw CocoaError(.fileWriteUnknown) }
+            invalidRule = false
+            applyDeviceRule(saved)
+            return true
+        } catch {
+            errorModal(t("rule_invalid"))
+            return false
+        }
+    }
+
+    func applyDeviceRule(_ config: DeviceRuleStore.Configuration?) {
+        ruleNames = config?.names ?? [:]
+        if ble.rule != config?.rule {
+            cancelWakeAttempts()
+            lastRSSI = nil
+            ble.startMonitoring(config?.rule)
+        }
+        let ids = monitoredIDs
+        for (id, item) in deviceDict { item.state = ids.contains(id) ? .on : .off }
+        if #available(macOS 12, *) {
+            mainMenu.items.first { $0.submenu === deviceMenu }?.isHidden = ids.count > 1 || invalidRule
+        }
+        readingsChanged()
     }
 
     func errorModal(_ msg: String, info: String? = nil) {
@@ -587,6 +669,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func setUnlockRSSI(_ menuItem: NSMenuItem) {
         let value = menuItem.tag
         prefs.set(value, forKey: "unlockRSSI")
+        cancelPendingUnlock()
         ble.unlockRSSI = value
         if value == ble.UNLOCK_DISABLED { cancelWakeAttempts() }
     }
@@ -638,6 +721,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func toggleWakeWithoutUnlocking(_ menuItem: NSMenuItem) {
         let wakeWithoutUnlocking = !prefs.bool(forKey: "wakeWithoutUnlocking")
         prefs.set(wakeWithoutUnlocking, forKey: "wakeWithoutUnlocking")
+        if wakeWithoutUnlocking { cancelPendingUnlock() }
         menuItem.state = wakeWithoutUnlocking ? .on : .off
     }
 
@@ -671,6 +755,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         item = mainMenu.addItem(withTitle: t("lock_now"), action: #selector(lockNow), keyEquivalent: "")
         mainMenu.addItem(NSMenuItem.separator())
 
+        if #available(macOS 12, *) {
+            mainMenu.addItem(withTitle: t("rule_edit"), action: #selector(showRuleEditor), keyEquivalent: "")
+        }
         item = mainMenu.addItem(withTitle: t("device"), action: nil, keyEquivalent: "")
         item.submenu = deviceMenu
         deviceMenu.delegate = self
@@ -786,11 +873,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             ble.proximityTimeout = Double(lockDelay)
         }
 
-        if let str = prefs.string(forKey: "device") {
-            if let uuid = UUID(uuidString: str) {
-                monitorDevice(uuid: uuid)
-            }
-        }
+        loadDeviceRule()
         NSUserNotificationCenter.default.delegate = self
 
         let nc = NSWorkspace.shared.notificationCenter;

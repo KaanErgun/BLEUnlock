@@ -9,16 +9,15 @@ import sys
 root = Path(__file__).resolve().parents[2]
 app_methods = [
     "cancelWakeAttempts", "startWakeAttempts", "requestDisplayWake", "fakeKeyStrokes",
-    "updatePresence", "onDisplayWake", "onSystemSleep", "onUnlock",
-    "toggleWakeOnProximity", "setUnlockRSSI", "lockNow", "checkAccessibility",
+    "cancelPendingUnlock", "canSubmitUnlock", "tryUnlockScreen", "scheduleUnlock",
+    "applyDeviceRule", "presenceUncertain", "updatePresence", "onDisplayWake",
+    "onDisplaySleep", "onSystemSleep", "onSystemWake", "onUnlock",
+    "toggleWakeOnProximity", "toggleWakeWithoutUnlocking", "setUnlockRSSI",
+    "lockNow", "checkAccessibility",
 ]
 configurations = {
     "AppRuntime": ("AppDelegate.swift", app_methods),
-    "BLESampling": ("BLE.swift", [
-        "startActiveRSSIPolling",
-        r"centralManager\(_ central: CBCentralManager,\s+didConnect",
-        r"peripheral\(_ peripheral: CBPeripheral, didReadRSSI",
-    ]),
+    "BLESampling": ("BLE.swift", []),
 }
 suite = sys.argv[1]
 filename, patterns = configurations[suite]
@@ -32,4 +31,9 @@ for pattern in patterns:
 
 output = root / f"build/check/tests/{suite}Methods.swift"
 output.parent.mkdir(parents=True, exist_ok=True)
-output.write_text(f"import Foundation\n\nextension {suite} {{\n" + "\n".join(methods) + "}\n")
+if suite == "BLESampling":
+    # Keep timer ownership, aggregate transitions and reconnect handling in the test.
+    production = source[source.index("protocol BLEDelegate:"):]
+    output.write_text("import Foundation\n\n" + production)
+else:
+    output.write_text(f"import Foundation\n\nextension {suite} {{\n" + "\n".join(methods) + "}\n")

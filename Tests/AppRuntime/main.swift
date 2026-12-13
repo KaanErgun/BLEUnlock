@@ -5,6 +5,10 @@ struct TestLogger {
     func info(_ message: String) {}
     func error(_ message: String) {}
 }
+extension String.StringInterpolation {
+    enum Privacy { case `public` }
+    mutating func appendInterpolation(_ value: String, privacy: Privacy) {}
+}
 let lockLogger = TestLogger()
 let unlockLogger = TestLogger()
 var wakeRequests = 0
@@ -34,15 +38,34 @@ final class TestBLE {
     var presence = true
     var unlockRSSI = -40
     var lockRSSI = -70
+    var rule: DeviceRule?
+    var suspensions = 0
+    var resumes = 0
+    func startMonitoring(_ rule: DeviceRule?) {
+        self.rule = rule
+        presence = false
+    }
+    func suspendMonitoring() { suspensions += 1; presence = false }
+    func resumeMonitoring() { resumes += 1 }
 }
+enum DeviceRuleStore {
+    struct Configuration {
+        let rule: DeviceRule
+        let names: [String: String]
+    }
+}
+final class NSMenu { var items: [NSMenuItem] = [] }
 final class NSMenuItem {
     enum State { case on, off }
     var state = State.on
     var tag = 0
+    var submenu: NSMenu?
+    var isHidden = false
 }
 final class TestApplication {
-    enum Policy { case regular }
-    func setActivationPolicy(_ policy: Policy) {}
+    enum Policy { case regular, accessory }
+    var policy: Policy = .accessory
+    func setActivationPolicy(_ policy: Policy) { self.policy = policy }
 }
 let NSApp = TestApplication()
 final class NSUserNotificationCenter {
@@ -68,7 +91,7 @@ final class CGEvent {
     let key: Int
     let down: Bool
     var text: [UInt16] = []
-    init?(keyboardEventSource: CGEventSource, virtualKey: Int, keyDown: Bool) {
+    init?(keyboardEventSource: CGEventSource?, virtualKey: Int, keyDown: Bool) {
         eventCreations += 1
         if eventCreations == eventCreationFailureAt { return nil }
         key = virtualKey
@@ -82,6 +105,16 @@ final class CGEvent {
 
 final class AppRuntime {
     var panelChanged: (() -> Void)?
+    var pendingUnlock: Timer?
+    var systemWakeTimer: Timer?
+    var ruleNames: [String: String] = [:]
+    var lastRSSI: Int?
+    var invalidRule = false
+    var monitoredIDs: [UUID] { (ble.rule?.identifiers ?? []).compactMap(UUID.init(uuidString:)) }
+    var deviceDict: [UUID: NSMenuItem] = [:]
+    let mainMenu = NSMenu()
+    let deviceMenu = NSMenu()
+    var inScreensaver = false
     var wakeTimer: Timer?
     var wakeAttempts = 0
     var displaySleep = true
@@ -92,7 +125,11 @@ final class AppRuntime {
     var lockAnswers: [Bool] = []
     var defaultLocked = true
     var lockQueries = 0
-    var unlockCalls = 0
+    var passwordReads = 0
+    var duringRead: ((AppRuntime) -> Void)?
+    var syntheticPassword: String? = "fixture"
+    var playbackCalls = 0
+    var scripts: [String] = []
     var lockCalls = 0
     let prefs = TestPreferences()
     let ble = TestBLE()
@@ -100,12 +137,17 @@ final class AppRuntime {
         lockQueries += 1
         return lockAnswers.isEmpty ? defaultLocked : lockAnswers.removeFirst()
     }
-    func tryUnlockScreen() { unlockCalls += 1 }
+    func readingsChanged() { panelChanged?() }
+    func fetchPassword(warn: Bool) -> String? {
+        passwordReads += 1
+        duringRead?(self)
+        return syntheticPassword
+    }
     func pauseNowPlaying() {}
-    func playNowPlaying() {}
+    func playNowPlaying() { playbackCalls += 1 }
     func lockOrSaveScreen() { lockCalls += 1 }
     func notifyUser(_ reason: String) {}
-    func runScript(_ reason: String) {}
+    func runScript(_ reason: String) { scripts.append(reason) }
 }
 
 var checks = 0
@@ -169,6 +211,7 @@ for (name, block) in blockers {
 
 let cancellations: [(String, (AppRuntime) -> Void)] = [
     ("presence lost", { $0.ble.presence = false; $0.updatePresence(presence: false, reason: "test") }),
+    ("presence uncertain", { $0.presenceUncertain() }),
     ("display woke", { $0.onDisplayWake() }),
     ("system sleep", { $0.onSystemSleep() }),
     ("unlock notification", { $0.onUnlock() }),
@@ -193,9 +236,10 @@ do {
     wakeRequests = 0
     let app = AppRuntime()
     app.updatePresence(presence: true, reason: "test")
-    check(wakeRequests == 1 && app.unlockCalls == 1, "presence arrival starts wake and unlock paths")
+    check(wakeRequests == 1 && app.pendingUnlock == nil, "wake before attempting to unlock")
     app.onDisplayWake()
-    check(!app.displaySleep && app.unlockCalls == 2, "display wake retries unlock after cancellation")
+    check(!app.displaySleep && app.pendingUnlock != nil, "display wake schedules unlock")
+    app.cancelPendingUnlock()
 }
 
 func keyApp(_ lockAnswers: [Bool]) -> AppRuntime {
@@ -208,20 +252,160 @@ func keyApp(_ lockAnswers: [Bool]) -> AppRuntime {
     return app
 }
 let syntheticText = String(repeating: "x", count: 21)
+
+// Fire the production one-shot timer directly. No real key events or Keychain calls.
+func pendingApp() -> (AppRuntime, Timer) {
+    let app = keyApp([])
+    app.displaySleep = false
+    app.tryUnlockScreen()
+    guard let timer = app.pendingUnlock, timer.isValid else { fatalError("missing unlock timer") }
+    return (app, timer)
+}
+func checkNoSubmission(_ app: AppRuntime, _ label: String) {
+    check(postedEvents.isEmpty && eventCreations == 0, "no input: \(label)")
+    check(app.unlockedAt == 0 && app.playbackCalls == 0 && !app.scripts.contains("unlocked"),
+          "no unlock side effects: \(label)")
+}
+
+do {
+    let earliest = Date().addingTimeInterval(0.499)
+    let (app, timer) = pendingApp()
+    check(timer.fireDate >= earliest && timer.fireDate <= Date().addingTimeInterval(0.501),
+          "half-second submission delay")
+    app.tryUnlockScreen()
+    check(app.pendingUnlock === timer && app.passwordReads == 0, "one pending attempt, no early read")
+    timer.fire()
+    check(app.pendingUnlock == nil && !timer.isValid, "completed attempt releases timer")
+    check(app.passwordReads == 1 && postedEvents.count == 4, "one read, text and Return pairs")
+    check(postedEvents[0].text == Array("fixture".utf16) && postedEvents[2].key == 52, "synthetic input")
+    check(app.unlockedAt > 0 && app.playbackCalls == 1 && app.scripts == ["unlocked"],
+          "one set of unlock side effects")
+    timer.fire()
+    check(app.passwordReads == 1 && postedEvents.count == 4, "no second submission")
+}
+
+let replacement = DeviceRuleStore.Configuration(rule: .all([
+    .device(UUID().uuidString), .device(UUID().uuidString)
+]), names: [:])
+let unlockCancellations: [(String, (AppRuntime) -> Void)] = [
+    ("left", { $0.ble.presence = false; $0.updatePresence(presence: false, reason: "away") }),
+    ("lost certainty", { $0.ble.presence = false; $0.presenceUncertain() }),
+    ("changed rule", { $0.applyDeviceRule(replacement) }),
+    ("manual lock", { $0.defaultLocked = false; $0.lockNow(); $0.defaultLocked = true }),
+    ("already locked", { $0.lockNow() }),
+    ("display sleep", { $0.onDisplaySleep() }),
+    ("system sleep", { $0.onSystemSleep() }),
+    ("external unlock", { $0.onUnlock() }),
+    ("wake only", { $0.toggleWakeWithoutUnlocking(NSMenuItem()) }),
+    ("threshold changed", { app in
+        let item = NSMenuItem()
+        item.tag = -45
+        app.setUnlockRSSI(item)
+    }),
+    ("unlock disabled", { app in
+        let item = NSMenuItem()
+        item.tag = app.ble.UNLOCK_DISABLED
+        app.setUnlockRSSI(item)
+    }),
+]
+for (label, cancel) in unlockCancellations {
+    let (app, timer) = pendingApp()
+    cancel(app)
+    check(!timer.isValid && app.pendingUnlock == nil, "pending attempt cancelled: \(label)")
+    timer.fire()
+    check(app.passwordReads == 0, "cancel before read: \(label)")
+    checkNoSubmission(app, label)
+}
+
+// State can also change without a notification or while a keychain prompt runs a nested event loop.
+let submissionBlockers: [(String, (AppRuntime) -> Void)] = [
+    ("absent", { $0.ble.presence = false }),
+    ("manual lock", { $0.manualLock = true }),
+    ("display sleep", { $0.displaySleep = true }),
+    ("system sleep", { $0.systemSleep = true }),
+    ("wake only", { $0.prefs.set(true, forKey: "wakeWithoutUnlocking") }),
+    ("disabled", { $0.ble.unlockRSSI = $0.ble.UNLOCK_DISABLED }),
+    ("already unlocked", { $0.defaultLocked = false }),
+]
+for (label, change) in submissionBlockers {
+    let (app, timer) = pendingApp()
+    change(app)
+    timer.fire()
+    check(app.passwordReads == 0 && app.pendingUnlock == nil, "recheck before read: \(label)")
+    checkNoSubmission(app, label)
+
+    let (nested, nestedTimer) = pendingApp()
+    nested.duringRead = change
+    nestedTimer.fire()
+    check(nested.passwordReads == 1 && nested.pendingUnlock == nil, "recheck after read: \(label)")
+    checkNoSubmission(nested, label)
+}
+do {
+    let (app, old) = pendingApp()
+    app.duringRead = { app in
+        app.applyDeviceRule(replacement)
+        app.ble.presence = true
+        app.updatePresence(presence: true, reason: "close")
+    }
+    old.fire()
+    checkNoSubmission(app, "rule replaced during read, new rule already matches")
+    guard let fresh = app.pendingUnlock else { fatalError("old attempt cleared its replacement") }
+    check(fresh !== old && fresh.isValid && app.passwordReads == 1, "independent new timer")
+    app.duringRead = nil
+    fresh.fire()
+    check(app.passwordReads == 2 && postedEvents.count == 4, "only the new attempt submits")
+}
+do {
+    let (app, timer) = pendingApp()
+    app.syntheticPassword = nil
+    timer.fire()
+    check(app.pendingUnlock == nil && app.passwordReads == 1, "missing credential releases timer")
+    checkNoSubmission(app, "missing credential")
+}
+do {
+    let (app, _) = pendingApp()
+    app.onSystemSleep()
+    check(app.systemSleep && app.ble.suspensions == 1 && NSApp.policy == .regular, "suspend monitoring")
+    app.onSystemWake()
+    let stale = app.systemWakeTimer!
+    app.onSystemSleep()
+    stale.fire()
+    check(!stale.isValid && app.systemSleep && app.ble.resumes == 0, "sleep cancels stale wake")
+    app.onSystemWake()
+    let obsolete = app.systemWakeTimer!
+    app.onSystemWake()
+    check(!obsolete.isValid, "second wake replaces pending wake")
+    app.systemWakeTimer!.fire()
+    check(!app.systemSleep && app.ble.resumes == 1 && NSApp.policy == .accessory, "resume once")
+    check(app.pendingUnlock == nil && app.passwordReads == 0, "resume awaits fresh presence")
+    checkNoSubmission(app, "no pre-sleep authorization")
+}
+
+func typeSyntheticText(_ app: AppRuntime) -> Bool {
+    app.displaySleep = false
+    let timer = Timer(timeInterval: 1, repeats: false) { _ in }
+    app.pendingUnlock = timer
+    return app.fakeKeyStrokes(syntheticText, timer: timer)
+}
+do {
+    let app = keyApp([])
+    app.ble.presence = false
+    check(!typeSyntheticText(app) && postedEvents.isEmpty, "the device rule is checked at the typing boundary")
+}
 for (answers, expectedEvents, label) in [
     ([false], 0, "before first chunk"),
     ([true, false], 2, "between chunks"),
     ([true, true, false], 4, "before Return"),
 ] {
     let app = keyApp(answers)
-    check(!app.fakeKeyStrokes(syntheticText), "typing aborts \(label)")
+    check(!typeSyntheticText(app), "typing aborts \(label)")
     check(postedEvents.count == expectedEvents, "only authorized chunks posted \(label)")
     check(postedEvents.allSatisfy { $0.key == 49 }, "no Return after unlock \(label)")
     check(app.lockQueries == answers.count, "lock queried at boundary \(label)")
 }
 do {
     let app = keyApp([true, true, true])
-    check(app.fakeKeyStrokes(syntheticText), "typing succeeds while locked")
+    check(typeSyntheticText(app), "typing succeeds while locked")
     check(postedEvents.count == 6, "two Unicode event pairs and Return pair")
     check(postedEvents.filter { $0.down && $0.key == 49 }.flatMap { $0.text } == Array(syntheticText.utf16),
           "synthetic Unicode payload preserved")
@@ -231,12 +415,12 @@ do {
 do {
     let app = keyApp([])
     eventSourceAvailable = false
-    check(!app.fakeKeyStrokes(syntheticText) && postedEvents.isEmpty, "event source failure aborts")
+    check(!typeSyntheticText(app) && postedEvents.isEmpty, "event source failure aborts")
 }
 for creation in [1, 2, 5, 6] {
     let app = keyApp([])
     eventCreationFailureAt = creation
-    check(!app.fakeKeyStrokes(syntheticText), "event allocation failure aborts: \(creation)")
+    check(!typeSyntheticText(app), "event allocation failure aborts: \(creation)")
     check(postedEvents.count == (creation < 3 ? 0 : 4), "failed event pair is never partially posted")
 }
 

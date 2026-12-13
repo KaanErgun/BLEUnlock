@@ -19,6 +19,9 @@ for test_file in "${test_files[@]}"; do
     suite="$(basename "$(dirname "$test_file")")"
     binary="build/check/tests/$suite"
     suite_sources=("${sources[@]}")
+    if [ "$suite" = DeviceRuleStore ]; then
+        suite_sources+=("BLEUnlock/DeviceRuleStore.swift")
+    fi
     if [ "$suite" = AppRuntime ] || [ "$suite" = BLESampling ]; then
         python3 Tests/AppRuntime/extract.py "$suite"
         suite_sources+=("build/check/tests/${suite}Methods.swift")
