@@ -936,3 +936,105 @@ geçişi bu incelemede tetiklenmedi.
   Başka bir geçici kopyada `MACOSX_DEPLOYMENT_TARGET=12.0` ile x86_64 ve arm64
   derlendi. Sürüm fazı bu dalda geçici Info.plist’i değiştirdi. Yerel projenin
   Info.plist’i değişmedi. `pr-default-target.log`, `pr-target-12.log`.
+
+<a id="hafta-sonu-20261213"></a>
+## 13 Aralık 2026 — İmzalı yerel düzeltme ve üst proje hazırlığı
+
+Yerel kod `b26b334`, katkı dalı `contrib/safe-zone-and-lock-safety` üzerinde
+`0521959`. Deney kayıtları `build/evidence/final-20261213/` altında. Xcode
+27.2 ve macOS 27.2 kullanıldı. Önceki inceleme için
+[ilk deneylere](#inceleme-20261213) bakılabilir.
+
+### Otomatik kontroller
+
+- İki ağaçta da `./scripts/check.sh` iki koşuda 0 döndürdü. Her koşuda 13
+  grup, 3.046 Swift kontrolü, sekiz dilde 125 anahtar, dört AboutBox ve iki
+  izin metni doğrulandı. Ana uygulamanın 826 kontrolü üretim yöntemlerini
+  benzetilmiş sistem çağrılarıyla çalıştırdı. 249 radyo ve 44 Anahtar Zinciri
+  kontrolü gerçek aygıt veya parola kullanmadı. 317 SQLite kontrolü geçici
+  veritabanlarında sorguların kapanmasını da kapsadı.
+- İlk geliştirme koşularında `a returning alternative restores the rule`
+  ve `An interrupted match cannot be sustained by intermediate samples: weak`
+  başarısız oldu. Eski veriden erişim bekleyen senaryo yeni ölçümle ayrıldı.
+  Kopuş, zayıflama veya örnek eskimesi ardından arada kalan dalın kilitlemeyi
+  engellemesi düzeltildi. Kesintisiz histerezis korunuyor.
+- Temiz derlemede Xcode, `-quiet` altında bazı uyarılardan önce
+  `error: the following command failed with exit code 0 but produced no further output`
+  yazdı. İki tekrarın da çıkış kodu 0, hata satırı yok. Tam Release derlemesi
+  `BUILD SUCCEEDED` verdi. Eski bildirim ve giriş öğesi API uyarıları sürüyor.
+  Kayıtlar `check-final.log`, `check-repeated.log`, `pr-check.log`,
+  `pr-repeated.log` ve `release.log`.
+- `2120b6b` ve güncel StatusPanel, sentetik cihazlarla Türkçe ve İngilizce
+  AppKit barındırıcıda çizildi. 16 görsel `panel-{before,after}-{tr,en}-{single,multi,disabled,offline}.png`.
+  Örnekler `panel-before-tr-multi.png`, `panel-after-tr-multi.png` ve
+  `panel-after-en-single.png`. Açma ve kilitleme arasında kalan yeni bir
+  ölçüm, ölçüm bekleyen cihazdan ayırt ediliyor. Canlı menüye tıklanmadı.
+
+### Kurulum ve geri dönüş
+
+- Yerel `a0cbc14` ilk kez 17.25.31’de ekran zaten uykudayken açıldı.
+  Önceki uyku bildirimi alınmadığı için bir `password_typed` oluştu ve
+  iki saniye sonra `unlock_still_locked` kaydedildi. Oturum açılmadı.
+  Bu kayıtlar tuşların nereye teslim edildiğini göstermez. `initial-launch.log`.
+- Uyku sırasında Core Graphics bir çevrimiçi, sıfır etkin ekran bildirdi.
+  `1a22abb` ile izleme öncesi etkin ekran sayısı okunuyor. Teslim sırasında
+  da aynı veri denetleniyor. `b26b334` ile kilitli ekrana dönüşte süresi
+  dolmuş konum için onaylı kayıtta yeni ölçüm hemen isteniyor. Yeni ölçüm
+  gelene kadar konum açma yetkisi vermiyor.
+- 17.28.03 ve 17.30.08’deki iki imzalı başlatmada da ekran kapalıyken
+  `display_sleep_at_launch` kaydedildi. Son pakette 17.33.24’e kadar açma
+  girişimi, tuş gönderimi veya ekran uyandırma görülmedi. Bluetooth açık
+  ve 30. saniyede `lost` görüldü. Bu bulgu belirli bir cihazın nerede
+  olduğunu veya gerçek coğrafi sınırın geçildiğini kanıtlamaz.
+  `sleep-fix-launch.log` ve `launch.log`.
+- `build/final-install/Build/Products/Release/BLEUnlock.app` iki mimariyi
+  içeriyor. Önce Launcher, ardından ana paket mevcut Kaan ERGUN Developer ID
+  ile hardened runtime ve `--timestamp=none` kullanılarak imzalandı.
+  Önceki uygulama kimliği, designated requirement, yetkiler ve 1.12.2 (796)
+  sürümü korundu. `codesign --verify --deep --strict` çıkış 0.
+  Çalıştırılabilir dosya SHA-256
+  `c66fc0e8e24b1a258ad0d54b2e484f540edd95616debe5970728045c49e8e1f4`.
+- Geri açılıp doğrulanmış önceki paket, tercihler ve dosya özetleri
+  `~/Library/Application Support/BLEUnlock/Backups/safety-20261213-172530/`
+  içinde. Bu klasör çalışmanın başındaki `4c4f855` kurulumuna dönmek içindir.
+  `safety-20261213-172802` ve `safety-20261213-173007` ara paketlerdir.
+  Her değişimde aynı dizinde hazırlanan imzalı uygulama atomik olarak
+  değiştirildi. Son kurulumda 36 dosya derlemeyle eşleşti. Tek süreç
+  `/Applications/BLEUnlock.app` üzerinden başladı. PID 83637.
+- İlk ve son kayıttaki 15 anahtardan yalnız `lastUpdateCheck` değişti.
+  Kural ve bölge kayıtları bayt düzeyinde aynı. Eski bölge kaydında
+  `keepDisplayAwake` alanı yok. Üretim kodu bu değeri kapalı olarak çözdü.
+  İki cihaz genel eşikleri kullanıyor. `pmset -g custom` öncesi ve sonrası
+  aynı. `sign.log`, `install.log`, `installed-signature.log`,
+  `verification.log`, `power-before.txt`, `power-after.txt`.
+
+### Üst proje
+
+- #201 (`43cfd1c`) üzerine üç commit hazırlandı. Eski `contrib/safe-zone`
+  dalına dokunulmadı. Yeni dal #201 ile aynı DeviceRuleStore kaynağını
+  kullanıyor. Geçici tercihlerde özel eşikli iç içe kural ve bölge kaydı art
+  arda düzenlenip açıldı. Eşikler ve yetkilendirme korundu.
+- `git merge-tree` ile `ts1/master` (`2eeb35d`) birleştirme denemesi 0
+  döndürdü. Sonuç ağacı katkı dalıyla aynı. Workflow değişikliği yok.
+  Fork Actions kapalı. Metin taslağı `pr.md`.
+- Proje tabanında 10.13 korunuyor. macOS 27 SDK’sının koşullu hedefi
+  12.0. Komut satırından hedef zorlanmadan x86_64 ve arm64 Debug derlendi.
+  Swift kaynaklarının 10.13 Intel hedefli tür denetimi de geçti.
+  `pr-build.log`, `pr-typecheck.log`, `pr-standalone.log`, `pr-merge.log`.
+  Eski macOS’ta çalıştırma, noter onayı veya yayımlama yapılmadı.
+
+### Saha denemesi
+
+1. Özel bir ortamda iki cihazı da uzaklaştır. Bölge içinde **Konumla kilidi
+   aç** açık ve **Ekranı açık tut** kapalı kalsın. İki dakika giriş yapma.
+   Ekranın kendiliğinden geri açılmadığını kontrol et. Ardından izleme
+   dörtgenine dokun. Güncel konum doğrulanırsa bir açma denemesi beklenir.
+2. Cihaz kuralını tek başına sınamak için konumla açmayı geçici olarak kapat.
+   Saat VE telefon kuralında saat uzaktayken yalnız telefonla açılmamalı.
+   Saati geri getirince iki cihaz da kendi eşiğini sağlıyorsa açılabilmeli.
+   Denemeden sonra önceki kuralı ve konum tercihini geri getir.
+3. İlk uygun yolculukta bölge dışına çıkıldığında konumun artık izin
+   vermediğini ve Bluetooth kuralının tek başına uygulandığını kontrol et.
+   Konum yenilemesi anlık değildir. Hızlı kullanıcı değişimi de fiziksel
+   olarak sınanmadı. Aynı anda Touch ID veya Watch ile açma olursa sistem
+   açılışın kaynağını kesin olarak ayırt etmiyor.
